@@ -1,5 +1,7 @@
 """DeepLOB inference: per-session rolling 100-snapshot windows, prediction and saliency."""
 import sys
+import threading
+from contextlib import contextmanager
 import torch
 import numpy as np
 import json
@@ -28,6 +30,29 @@ for i in range(1, 11):
         f"Ask Price L{i}",
         f"Ask Vol L{i}"
     ])
+
+# cuDNN's LSTM backward only works in training mode, and the model runs in eval mode, so the
+# saliency pass (forward + backward) fails on CUDA with "cudnn RNN backward can only be called
+# in training mode" (FIX_PLAN P4-7). nn.LSTM picks its kernel at forward time, and the recorded
+# graph decides which backward runs, so cuDNN must be off for the forward as well as the backward.
+# Without cuDNN, PyTorch uses its native CUDA LSTM kernels, whose backward works in eval mode.
+# cudnn.enabled is process-wide, so the toggle is serialised. On CPU nothing changes.
+_CUDNN_TOGGLE_LOCK = threading.Lock()
+
+
+@contextmanager
+def _saliency_backend(device):
+    """Disable cuDNN for the duration of a saliency forward+backward on CUDA; no-op elsewhere."""
+    if device.type != "cuda":
+        yield
+        return
+    with _CUDNN_TOGGLE_LOCK:
+        previous = torch.backends.cudnn.enabled
+        torch.backends.cudnn.enabled = False
+        try:
+            yield
+        finally:
+            torch.backends.cudnn.enabled = previous
 
 class ModelInference:
     def __init__(self, model_path=None, scaler_path=None):
@@ -150,7 +175,7 @@ class ModelInference:
         # Calculate prediction and saliency
         top_features = []
         try:
-            with torch.enable_grad():
+            with torch.enable_grad(), _saliency_backend(self.device):
                 input_tensor_grad = input_tensor.clone().detach().requires_grad_(True)
                 output = self.model(input_tensor_grad)
                 probs_tensor = torch.softmax(output, dim=1)
@@ -243,7 +268,7 @@ class ModelInference:
             
             top_features_batch = {}
             try:
-                with torch.enable_grad():
+                with torch.enable_grad(), _saliency_backend(self.device):
                     batch_tensor_grad = batch_tensor.clone().detach().requires_grad_(True)
                     outputs = self.model(batch_tensor_grad)
                     probs_batch_tensor = torch.softmax(outputs, dim=1)
