@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 os.environ["TEST_AUTH_BYPASS"] = "true"
-os.environ.setdefault("SECRET_KEY", "0123456789abcdef0123456789abcdef")
+os.environ["SECRET_KEY"] = "0123456789abcdef0123456789abcdef"
 os.environ["DATABASE_URL"] = ""
 os.environ["DB_HOST"] = ""
 

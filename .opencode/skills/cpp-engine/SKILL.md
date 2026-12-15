@@ -9,7 +9,7 @@ You are working on a **C++17 gRPC microservice** for high-performance market mic
 
 ## Architecture
 ```
-Python Backend (main.py) → gRPC → C++ Engine (server.cpp:50051)
+Python Backend (app/services/analytics/processor.py) → gRPC → C++ Engine (server.cpp:50051)
                                      → AnalyticsEngine (analytics_engine.cpp)
                                      → ProcessedSnapshot (proto response)
 ```
@@ -19,7 +19,7 @@ Port: 50051 (configurable via `CPP_ENGINE_PORT` env var)
 ## Key Files
 | File | Purpose |
 |---|---|
-| `cpp_engine/proto/analytics.proto` | gRPC service definition, message schemas |
+| `proto/analytics.proto` | gRPC service definition, message schemas |
 | `cpp_engine/src/server.cpp` | gRPC server implementation |
 | `cpp_engine/src/analytics_engine.cpp` | Core analytics algorithms (312 lines) |
 | `cpp_engine/src/analytics_engine.h` | Engine class declaration |
@@ -59,7 +59,7 @@ The C++ engine does **NOT** implement (Python-only):
 1. **Proto first**: Define message schema in `analytics.proto`, regenerate stubs
 2. **Validate input**: Check `bids_size() > 0`, `asks_size() > 0`, prices > 0
 3. **Return safe defaults**: On bad data, return `ProcessedSnapshot` with default values (never crash)
-4. **Keep Python in sync**: Any new feature in C++ should also exist in `analytics_core.py` (and vice versa for critical path features)
+4. **Keep Python in sync**: Any new feature in C++ should also exist in `app/services/analytics/core.py` (and vice versa for critical path features)
 5. **Test with gRPC**: Use `grpcurl -plaintext localhost:50051 list` for testing
 
 ## EWMA State Management

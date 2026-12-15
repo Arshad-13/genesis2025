@@ -1,0 +1,86 @@
+# Configuration
+
+All configuration comes from environment variables. The backend loads `backend/.env` at startup (template:
+`backend/.env.example`; never commit `.env`). Inside Docker, `backend/docker-compose.yml` sets the service hostnames.
+
+## Backend — required
+
+| Variable | Read in | Notes |
+|---|---|---|
+| `SECRET_KEY` | `app/core/security.py` | JWT signing key. **The app refuses to start** if it's missing, empty or the placeholder. Generate one: `python -c "import secrets; print(secrets.token_hex(32))"` |
+
+## Backend — databases
+
+| Variable | Default | Read in | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | unset | `app/core/database.py` | SQLAlchemy URL for users and alert rules. If unset, auth endpoints don't work. Docker uses `postgresql+psycopg://…@timescaledb:5432/…` |
+| `DB_HOST` | `127.0.0.1` | `app/core/db_pool.py` | asyncpg pool for `l2_orderbook` (`timescaledb` in Docker) |
+| `DB_PORT` | `5433` | 〃 | Host port; `5432` inside the compose network |
+| `DB_NAME` | `trading_hub` | 〃 | |
+| `DB_USER` / `DB_PASSWORD` | `postgres` / `postgres` | 〃 | Change them outside local dev |
+| `DB_POOL_MIN_SIZE` / `DB_POOL_MAX_SIZE` | `2` / `10` | 〃 | Each REPLAY session holds one connection (FIX_PLAN P3-1) |
+| `DB_POOL_TIMEOUT` / `DB_COMMAND_TIMEOUT` | `30` / `60` | 〃 | Seconds |
+| `DB_MAX_RETRIES` / `DB_RETRY_DELAY` | `3` / `1.0` | 〃 | Connection retry policy |
+
+## Backend — services
+
+| Variable | Default | Notes |
+|---|---|---|
+| `USE_CPP_ENGINE` | `true` | `false` forces the Python analytics engine |
+| `CPP_ENGINE_HOST` / `CPP_ENGINE_PORT` | `localhost` / `50051` | `cpp-analytics` in Docker |
+| `MARKET_INGESTOR_HOST` / `MARKET_INGESTOR_PORT` | `localhost` / `6000` | `market-ingestor` in Docker |
+| `FRONTEND_URL` | `http://localhost:5173` | Added to the CORS allow-list (with `localhost:5173` and `127.0.0.1:5173`) |
+
+All in `app/config.py` except `FRONTEND_URL` (`app/main.py`).
+
+## Backend — paths
+
+| Variable | Default | Notes |
+|---|---|---|
+| `REPORTS_DIR` | `backend/reports` | Trade CSV reports and saved strategy profiles |
+| `DATA_DIR` | `<repo>/data` | |
+| `REPLAY_CSV_PATH` | `$DATA_DIR/l2_clean.csv` | CSV replay for `model-test` sessions. Not present in the Docker image unless you mount it (P7-5) |
+
+The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local) or `/app/ml/checkpoints` (Docker).
+
+## Backend — buffers and queues
+
+| Variable | Default | Notes |
+|---|---|---|
+| `MAX_BUFFER_SIZE` | `100` | Process-wide recent-snapshot buffer (`/features`, `/anomalies`, `/lab`) |
+| `RAW_QUEUE_SIZE` | `2000` | LIVE ingest queue |
+| `REPLAY_BATCH_SIZE` | `500` | Rows per DB replay fetch |
+| `BACKPRESSURE_THRESHOLD` | `1500` | Above this queue depth, DB replay **drops** the snapshot and pauses 0.5 s |
+
+## Backend — optional integrations
+
+| Variable | Notes |
+|---|---|
+| `S3_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` (`us-east-1`) | Upload trade reports to S3 (`app/services/reports.py`). Without them, reports are only stored locally |
+| `ALGORITHM` (`HS256`), `ACCESS_TOKEN_EXPIRE_MINUTES` (`1440`) | JWT settings |
+| `TEST_AUTH_BYPASS` | **Tests only.** `true` skips auth and the DB and C++ connections at startup. Never set it in a deployment |
+
+## docker-compose
+
+`backend/docker-compose.yml` reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (defaults `postgres` / `postgres` /
+`trading_hub`) and `SECRET_KEY` from the shell or `backend/.env`, and passes them to the containers.
+
+## Frontend (Vite, build time)
+
+| Variable | Default | Notes |
+|---|---|---|
+| `VITE_BACKEND_HTTP` | `http://localhost:8000` | REST base URL |
+| `VITE_BACKEND_WS` | derived from `VITE_BACKEND_HTTP` | WebSocket base URL |
+
+Put them in `frontend/.env.local`. They're baked into the bundle when `npm run build` runs.
+
+## ML scripts
+
+| Variable | Default | Notes |
+|---|---|---|
+| `GENESIS_DATASET` | `<repo>/data/l2_clean.csv` | Training CSV (`ml/src/paths.py`) |
+| `GENESIS_CKPT_DIR` | `<repo>/ml/checkpoints` | Where checkpoints and the scaler are written |
+
+## Database init scripts
+
+`scripts/init_database.{sh,ps1}` read `CSV_PATH` (default `<repo>/data/l2_clean.csv`).

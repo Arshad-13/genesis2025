@@ -56,13 +56,15 @@ class LiveFeedServicer(live_pb2_grpc.LiveFeedServiceServicer):
         self.current_client = None
         self.current_symbol = None
         self.current_task = None  # Track the streaming task
+        self._lock = asyncio.Lock()  # Protect concurrent _start_client / StreamSnapshots
 
     async def ChangeSymbol(self, request, context):
         """Change the symbol being streamed"""
         try:
             symbol = request.symbol.upper()
             print(f"[MARKET_INGESTOR] Changing symbol to {symbol}")
-            await self._start_client(symbol)
+            async with self._lock:
+                await self._start_client(symbol)
             
             return live_pb2.ChangeSymbolResponse(
                 success=True,
@@ -76,7 +78,7 @@ class LiveFeedServicer(live_pb2_grpc.LiveFeedServiceServicer):
             )
 
     async def _start_client(self, symbol):
-        """Start a new Binance client for the given symbol"""
+        """Start a new Binance client for the given symbol (caller must hold self._lock)"""
         if self.current_task and not self.current_task.done():
             # Stop existing client streaming task
             self.current_task.cancel()
@@ -85,25 +87,26 @@ class LiveFeedServicer(live_pb2_grpc.LiveFeedServiceServicer):
             except asyncio.CancelledError:
                 pass
             print(f"[MARKET_INGESTOR] Cancelled previous streaming task")
-            
+
         self.current_symbol = symbol.lower()
         self.current_client = BinanceDepthClient(self.current_symbol)
-        
+
         # Clear the queue of old data
         while not self.queue.empty():
             try:
                 self.queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
-        
+
         # Start streaming
         self.current_task = asyncio.create_task(self.current_client.stream(self.queue))
         print(f"[MARKET_INGESTOR] Started streaming {symbol}")
 
     async def StreamSnapshots(self, request, context):
         # Default to BTCUSDT if no specific symbol requested
-        if not self.current_client:
-            await self._start_client("BTCUSDT")
+        async with self._lock:
+            if not self.current_client:
+                await self._start_client("BTCUSDT")
             
         while True:
             try:
@@ -131,9 +134,6 @@ class LiveFeedServicer(live_pb2_grpc.LiveFeedServiceServicer):
                 print(f"[MARKET_INGESTOR] Stream error: {e}")
                 break
 
-    async def change_symbol(self, symbol):
-        """Change the symbol being streamed"""
-        await self._start_client(symbol)
 
 
 async def serve():
@@ -152,7 +152,7 @@ async def serve():
         await server.wait_for_termination()
     except asyncio.CancelledError:
         print("[MARKET_INGESTOR] Shutting down...")
-        await server.stop(grace=None)
+        await server.stop(grace=5)
         await asyncio.sleep(0.5)
         print("[MARKET_INGESTOR] Shutdown complete")
 

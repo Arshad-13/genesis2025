@@ -15,37 +15,37 @@ Binance WS → Market Ingestor (gRPC:6000) → live_grpc_loop
 
 | File | Purpose | Lines |
 |---|---|---|
-| `backend/main.py` | FastAPI app, session workers, data flow, endpoints | 1861 |
-| `backend/analytics_core.py` | Python engine: 40+ features, 7 anomaly detectors, regime classification | 1519 |
-| `backend/snapshot_processor.py` | C++/Python failover orchestrator | 101 |
-| `backend/session_replay.py` | SessionManager + UserSession lifecycle | 168 |
-| `backend/strategy_service.py` | Paper trading engine (entry/exit logic) | 157 |
+| `backend/app/main.py` | FastAPI app, session workers, data flow, endpoints | 1861 |
+| `backend/app/services/analytics/core.py` | Python engine: 40+ features, 7 anomaly detectors, regime classification | 1519 |
+| `backend/app/services/analytics/processor.py` | C++/Python failover orchestrator | 101 |
+| `backend/app/services/sessions.py` | SessionManager + UserSession lifecycle | 168 |
+| `backend/app/services/strategy.py` | Paper trading engine (entry/exit logic) | 157 |
 | `backend/session_strategy.py` | Per-session strategy instances | 40 |
-| `backend/inference_service.py` | DeepLOB model inference with per-session buffers | 224 |
-| `backend/db.py` | asyncpg connection pool with retry logic | 199 |
-| `backend/utils/security.py` | JWT auth (bcrypt + jose) | 64 |
-| `backend/routers/auth.py` | Auth endpoints (login/register/me) | 121 |
-| `backend/csv_service.py` | CSV report generation | - |
+| `backend/app/services/inference.py` | DeepLOB model inference with per-session buffers | 224 |
+| `backend/app/core/db_pool.py` | asyncpg connection pool with retry logic | 199 |
+| `backend/app/core/security.py` | JWT auth (bcrypt + jose) | 64 |
+| `backend/app/api/auth.py` | Auth endpoints (login/register/me) | 121 |
+| `backend/app/services/reports.py` | CSV report generation | - |
 | `market_ingestor/main.py` | gRPC server, Binance WebSocket client | 150 |
 | `market_ingestor/binance_depth.py` | Binance depth stream handler | - |
 | `cpp_engine/src/analytics_engine.cpp` | C++ engine: OFI, OBI, microprice, regime, anomalies | 312 |
 | `cpp_engine/src/server.cpp` | C++ gRPC server | - |
-| `model_building/src/model.py` | DeepLOB CNN architecture | 106 |
-| `model_building/src/train.py` | Training with Focal Loss | - |
-| `model_building/src/data_loader.py` | DataHandler, LOBDataset | - |
-| `market-microstructure/src/pages/Dashboard.jsx` | Main monitoring dashboard | 407 |
-| `market-microstructure/src/contexts/AuthContext.jsx` | Auth state management | 150 |
+| `ml/src/model.py` | DeepLOB CNN architecture | 106 |
+| `ml/src/train.py` | Training with Focal Loss | - |
+| `ml/src/data_loader.py` | DataHandler, LOBDataset | - |
+| `frontend/src/pages/Dashboard.jsx` | Main monitoring dashboard | 407 |
+| `frontend/src/contexts/AuthContext.jsx` | Auth state management | 150 |
 
 ## Key Abstractions
 
-- **AnalyticsEngine** (`analytics_core.py:525`): God node — 69 graph edges. Calculates OFI, OBI, microprice, VPIN, spread, regime. Contains AlertManager, TradeClassifier, DataValidator, MarketSimulator. Detects 7 anomaly types.
-- **SnapshotProcessor** (`snapshot_processor.py:12`): Tries C++ → falls back to Python after 5 failures.
-- **StrategyEngine** (`strategy_service.py:7`): Paper trading. Entry on prediction confidence > 0.15. Exit on opposite signal.
-- **ModelInference** (`inference_service.py:20`): DeepLOB CNN. Maintains per-session deque(100) rolling buffer. Batch inference across sessions.
-- **SessionManager/UserSession** (`session_replay.py`): Multi-user isolation. Each session has own queues, async worker, broadcast loop. Async lock-protected.
-- **ConnectionManager** (`main.py:375`): Per-session WebSocket mapping. Broadcasts snapshots, trade events.
-- **AlertManager** (`analytics_core.py:326`): MD5 hash dedup, severity escalation, audit log.
-- **AdaptiveProcessor** (`main.py:314`): Dynamic load shedding when processing > 100ms avg.
+- **AnalyticsEngine** (`app/services/analytics/core.py:525`): God node — 69 graph edges. Calculates OFI, OBI, microprice, VPIN, spread, regime. Contains AlertManager, TradeClassifier, DataValidator, MarketSimulator. Detects 7 anomaly types.
+- **SnapshotProcessor** (`app/services/analytics/processor.py:12`): Tries C++ → falls back to Python after 5 failures.
+- **StrategyEngine** (`app/services/strategy.py:7`): Paper trading. Entry on prediction confidence > 0.15. Exit on opposite signal.
+- **ModelInference** (`app/services/inference.py:20`): DeepLOB CNN. Maintains per-session deque(100) rolling buffer. Batch inference across sessions.
+- **SessionManager/UserSession** (`app/services/sessions.py`): Multi-user isolation. Each session has own queues, async worker, broadcast loop. Async lock-protected.
+- **ConnectionManager** (`app/services/connections.py`): Per-session WebSocket mapping. Broadcasts snapshots, trade events.
+- **AlertManager** (`app/services/analytics/core.py:326`): MD5 hash dedup, severity escalation, audit log.
+- **AdaptiveProcessor** (`app/services/metrics.py`): Dynamic load shedding when processing > 100ms avg.
 
 ## Data Flow (LIVE Mode)
 

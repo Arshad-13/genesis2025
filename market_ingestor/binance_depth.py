@@ -1,10 +1,11 @@
 import asyncio
 import json
+import random
 import websockets
 from datetime import datetime
 import heapq
 
-DEBUG_LIVE_SNAPSHOTS = True   # flip to False to disable
+DEBUG_LIVE_SNAPSHOTS = False   # Set True for debugging
 
 class BinanceDepthClient:
     def __init__(self, symbol: str, depth: int = 20):
@@ -49,10 +50,12 @@ class BinanceDepthClient:
         }
 
     async def stream(self, out_queue: asyncio.Queue):
+        _reconnect_attempts = 0
         while True:  # Retry loop for WebSocket reconnections
             try:
                 print(f"[BINANCE_CLIENT] Connecting to: {self.ws_url}")
                 async with websockets.connect(self.ws_url, ping_interval=20) as ws:
+                    _reconnect_attempts = 0
                     print(f"[BINANCE_CLIENT] Connected to Binance WebSocket for {self.symbol.upper()}")
                     async for msg in ws:
                         try:
@@ -82,6 +85,8 @@ class BinanceDepthClient:
                             print(f"[BINANCE_CLIENT] Error processing message: {e}")
             except Exception as e:
                 print(f"[BINANCE_CLIENT] WebSocket connection error: {e}")
-                print("[BINANCE_CLIENT] Reconnecting in 3 seconds...")
-                await asyncio.sleep(3)  # Wait before reconnecting
+                delay = min(30, 1 * (2 ** min(5, _reconnect_attempts)) + random.uniform(0, 1))
+                _reconnect_attempts += 1
+                print(f"[BINANCE_CLIENT] Reconnecting in {delay:.1f}s (attempt {_reconnect_attempts})...")
+                await asyncio.sleep(delay)
 

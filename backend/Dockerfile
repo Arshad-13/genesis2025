@@ -1,3 +1,4 @@
+# Build context: repository root (see backend/docker-compose.yml)
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -13,9 +14,10 @@ RUN pip install --no-cache-dir -r requirements.txt && \
 
 COPY backend/ .
 
-COPY model_building/src/model.py ./model_building/src/
-COPY model_building/checkpoints/ ./model_building/checkpoints/
+# DeepLOB model definition + trained checkpoints (resolved via app.config.ML_DIR_CANDIDATES)
+COPY ml/src/model.py ./ml/src/
+COPY ml/checkpoints/ ./ml/checkpoints/
 
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

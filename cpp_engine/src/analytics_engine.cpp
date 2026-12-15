@@ -16,6 +16,7 @@ AnalyticsEngine::AnalyticsEngine() {
 }
 
 ProcessedSnapshot AnalyticsEngine::processSnapshot(const Snapshot& snapshot) {
+    std::lock_guard<std::mutex> lock(engine_mutex);
     ProcessedSnapshot result;
     
     result.set_timestamp(snapshot.timestamp());
@@ -89,6 +90,9 @@ ProcessedSnapshot AnalyticsEngine::processSnapshot(const Snapshot& snapshot) {
     
     // Calculate microprice and divergence
     calculateMicroprice(snapshot, result, best_bid_px, best_ask_px, best_bid_q, best_ask_q);
+    
+    // Detect anomalies (Fix #1: was never called)
+    detectAnomalies(snapshot, result, spread, obi, best_bid_q, best_ask_q);
     
     // Set L1 fields
     result.set_best_bid(best_bid_px);
@@ -286,9 +290,17 @@ void AnalyticsEngine::detectAnomalies(const Snapshot& snapshot, ProcessedSnapsho
     
     // Spoofing-like behavior detection
     if (current_l1_vol > avg_l1_vol * 4) {
+        spoofing_events_count++;
         auto* anomaly = result.add_anomalies();
         anomaly->set_type("LARGE_ORDER");
         anomaly->set_severity("medium");
         anomaly->set_message("Unusually large L1 volume detected");
+    }
+    
+    // Decay spoofing events count periodically
+    static int tick_counter = 0;
+    tick_counter++;
+    if (tick_counter % 10 == 0) {
+        spoofing_events_count = std::max(0, spoofing_events_count - 1);
     }
 }

@@ -1,3 +1,4 @@
+# Build context: repository root (see backend/docker-compose.yml)
 FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -15,9 +16,10 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 
-COPY proto ./proto
-COPY src ./src
-COPY CMakeLists.txt .
+# Single source of truth for the service contract lives in /proto at the repo root
+COPY proto/analytics.proto ./proto/analytics.proto
+COPY cpp_engine/src ./src
+COPY cpp_engine/CMakeLists.txt .
 
 RUN protoc -I proto \
     --cpp_out=src \

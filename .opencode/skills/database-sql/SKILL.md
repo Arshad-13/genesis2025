@@ -44,7 +44,7 @@ CREATE TABLE session_reports (
 - **Indexes**: `idx_symbol_ts (symbol, ts DESC)`, `idx_ts (ts DESC)`
 
 ## Connection Pool (asyncpg)
-Configured in `backend/db.py`:
+Configured in `backend/app/core/db_pool.py`:
 - **Pool**: min=2, max=10 connections
 - **Acquisition timeout**: 30s, command timeout: 60s
 - **Retry**: 3 attempts with exponential backoff (1s → 2s → 4s)
@@ -64,7 +64,7 @@ Configured in `backend/db.py`:
 1. Add migrations as SQL files, not auto-generated
 2. Test on a copy before production
 3. Consider TimescaleDB compression impact on new columns
-4. Update `db_row_to_snapshot()` in `analytics_core.py` if column format changes
+4. Update `db_row_to_snapshot()` in `app/services/analytics/core.py` if column format changes
 5. Index new columns if they're used in WHERE clauses
 
 ## Query Performance Targets

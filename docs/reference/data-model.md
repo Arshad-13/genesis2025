@@ -1,0 +1,79 @@
+# Data model
+
+## Market dataset — `data/l2_clean.csv`
+
+BTC/USDT level-2 order-book snapshots, 10 levels per side. 3,730,871 rows, about 1.17 GB. Git ignores it; see
+[guides/data.md](../guides/data.md) for how to get it.
+
+> ⚠️ **The header doesn't describe the rows** (FIX_PLAN P1-1).
+>
+> | | Column order |
+> |---|---|
+> | **Header says** | `bid_price_1..10, bid_volume_1..10, ask_price_1..10, ask_volume_1..10, ts` |
+> | **Rows actually are** | `bp1, bv1, bp2, bv2, …, bp10, bv10, ap1, av1, …, ap10, av10, ts` (interleaved per level) |
+>
+> Anything that selects columns by header name gets prices and volumes mixed up. That includes pandas `df['bid_price_2']`,
+> the `COPY` in `scripts/init_database.*` and `ml/src/data_loader.py`. `backend/scripts/data/load_l2_data.py`
+> parses the layout correctly. The `ts` values are also wrong (they decode to 1970-01-20, P1-3).
+
+## TimescaleDB
+
+### `l2_orderbook` (market data, hypertable on `ts`)
+
+Created by `scripts/init_database.sh` and `.ps1`. Read by the backend through asyncpg (`app/core/db_pool.py`).
+
+| Column | Type |
+|---|---|
+| `ts` | `TIMESTAMPTZ NOT NULL` (hypertable time column, index `idx_l2_orderbook_ts` on `ts DESC`) |
+| `bid_price_1` … `bid_price_10` | `DOUBLE PRECISION` |
+| `bid_volume_1` … `bid_volume_10` | `DOUBLE PRECISION` |
+| `ask_price_1` … `ask_price_10` | `DOUBLE PRECISION` |
+| `ask_volume_1` … `ask_volume_10` | `DOUBLE PRECISION` |
+
+Because of the CSV problem above, a database loaded with `init_database.*` has scrambled columns (P1-2).
+`backend/scripts/data/optimize_db.sql` adds the extra indexes.
+
+### Application tables (SQLAlchemy, created at startup when `DATABASE_URL` is set)
+
+**`users`** (`app/models/user.py`)
+
+| Column | Type | |
+|---|---|---|
+| `id` | Integer | PK |
+| `name` | String | not null |
+| `email` | String | unique, indexed |
+| `hashed_password` | String | bcrypt |
+| `created_at`, `updated_at` | DateTime | UTC |
+
+**`custom_alert_rules`** (`app/models/alert.py`): `id`, `session_id` (indexed), `metric_name`, `operator` (`>`, `<`, `==`),
+`threshold_value`, `is_active`, `created_at`.
+
+**`custom_alert_history`**: `id`, `session_id` (indexed), `rule_id`, `metric_name`, `actual_value`, `threshold_value`,
+`message`, `timestamp`.
+
+## gRPC contracts — `proto/`
+
+These are the source of truth. The services generate code from them at build time: `cpp_engine` uses `protoc --cpp_out`, `market_ingestor`
+uses `grpc_tools.protoc`, and the backend has committed copies in `backend/app/grpc_stubs/`.
+
+**`analytics.proto`**, package `analytics`: `service AnalyticsService { rpc ProcessSnapshot(Snapshot) returns (ProcessedSnapshot) }`
+- `Snapshot`: `timestamp` (string), `repeated PriceLevel bids`, `repeated PriceLevel asks` (`PriceLevel` = `price`, `volume`), `mid_price`.
+- `ProcessedSnapshot`: the C++ feature set (see [components.md](../architecture/components.md#c-analytics-engine--cpp_engine)) plus `repeated Anomaly`.
+
+**`live.proto`**: `service LiveFeedService { rpc StreamSnapshots(SubscribeRequest) returns (stream LiveSnapshot); rpc ChangeSymbol(ChangeSymbolRequest) returns (ChangeSymbolResponse) }`
+
+**When you change a `.proto`:** regenerate the backend stubs, then rebuild both service images:
+```bash
+cd backend
+python -m grpc_tools.protoc -I ../proto --python_out=app/grpc_stubs --grpc_python_out=app/grpc_stubs ../proto/analytics.proto ../proto/live.proto
+# then make the generated *_pb2_grpc.py imports relative:  import x_pb2  →  from . import x_pb2
+```
+
+## Generated files
+
+| Path | What | In git? |
+|---|---|---|
+| `backend/reports/` | Trade CSVs and `strategy_profile_*.json` | Ignored, but some old CSVs are still tracked (P7-4) |
+| `backend/app/grpc_stubs/*_pb2*.py` | Python gRPC stubs | Tracked even though `.gitignore` lists them (P7-4) |
+| `ml/checkpoints/` | Model weights and scaler | Tracked |
+| `frontend/dist/` | Production build | Ignored |

@@ -1,0 +1,47 @@
+"""Backend configuration: environment variables and filesystem paths.
+
+Every tunable that used to sit at the top of the old monolithic main.py lives here.
+Values are read once, at import time, after loading ``backend/.env``.
+See docs/reference/configuration.md for the full list (including the variables read
+directly by app.core.security, app.core.database and app.core.db_pool).
+"""
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# --------------------------------------------------
+# Paths
+# --------------------------------------------------
+BACKEND_DIR = Path(__file__).resolve().parent.parent   # backend/
+REPO_ROOT = BACKEND_DIR.parent                          # repository root (local dev); "/" inside Docker
+
+load_dotenv(BACKEND_DIR / ".env")
+
+# Generated trade reports and saved strategy profiles.
+REPORTS_DIR = Path(os.getenv("REPORTS_DIR", BACKEND_DIR / "reports"))
+
+# Market data. The dataset is large and git-ignored; see data/README.md.
+DATA_DIR = Path(os.getenv("DATA_DIR", REPO_ROOT / "data"))
+REPLAY_CSV_PATH = Path(os.getenv("REPLAY_CSV_PATH", DATA_DIR / "l2_clean.csv"))
+
+# ML artefacts (DeepLOB model source + checkpoints). A local checkout keeps them in <repo>/ml;
+# the Docker image copies them to /app/ml (= BACKEND_DIR/ml). The first existing one wins.
+ML_DIR_CANDIDATES = [REPO_ROOT / "ml", BACKEND_DIR / "ml"]
+
+# --------------------------------------------------
+# Services
+# --------------------------------------------------
+USE_CPP_ENGINE = os.getenv("USE_CPP_ENGINE", "true").lower() == "true"
+CPP_ENGINE_HOST = os.getenv("CPP_ENGINE_HOST", "localhost")
+CPP_ENGINE_PORT = int(os.getenv("CPP_ENGINE_PORT", "50051"))
+MARKET_INGESTOR_HOST = os.getenv("MARKET_INGESTOR_HOST", "localhost")
+MARKET_INGESTOR_PORT = os.getenv("MARKET_INGESTOR_PORT", "6000")
+
+# --------------------------------------------------
+# Buffers and queues
+# --------------------------------------------------
+MAX_BUFFER_SIZE = int(os.getenv("MAX_BUFFER_SIZE", "100"))
+RAW_QUEUE_SIZE = int(os.getenv("RAW_QUEUE_SIZE", "2000"))
+REPLAY_BATCH_SIZE = int(os.getenv("REPLAY_BATCH_SIZE", "500"))
+BACKPRESSURE_THRESHOLD = int(os.getenv("BACKPRESSURE_THRESHOLD", "1500"))  # 75% of queue size

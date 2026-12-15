@@ -1,3 +1,5 @@
+# Genesis 2025 stack. Run from backend/:  docker compose up -d --build
+# All images build with the repository root as context (see /.dockerignore).
 services:
   timescaledb:
     image: timescale/timescaledb:2.14.2-pg14
@@ -27,8 +29,8 @@ services:
 
   cpp-analytics:
     build:
-      context: ../cpp_engine
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: cpp_engine/Dockerfile
     container_name: cpp-analytics
     ports:
       - "50051:50051"
@@ -53,8 +55,8 @@ services:
 
   market-ingestor:
     build:
-      context: ../market_ingestor
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: market_ingestor/Dockerfile
     container_name: market-ingestor
     ports:
       - "6000:6000"

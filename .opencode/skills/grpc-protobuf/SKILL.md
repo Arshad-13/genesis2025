@@ -5,11 +5,11 @@ You are working with **gRPC** for inter-service communication between:
 - **C++ Analytics Engine** (C++, port 50051) — processes snapshots
 
 ## Proto Definition
-`cpp_engine/proto/analytics.proto` defines:
+`proto/analytics.proto` defines:
 - `Snapshot` / `ProcessedSnapshot` messages
 - `AnalyticsService` with `ProcessSnapshot` RPC
 
-`backend/rpc_stubs/live_pb2.py` / `live_pb2_grpc.py` define:
+`backend/app/grpc_stubs/live_pb2.py` / `live_pb2_grpc.py` define:
 - `LiveFeedService` with `StreamSnapshots` (server streaming) and `ChangeSymbol` RPCs
 - `LiveSnapshot`, `SubscribeRequest`, `ChangeSymbolRequest/Response` messages
 
@@ -18,11 +18,11 @@ You are working with **gRPC** for inter-service communication between:
 | Service | Host:Port | Stub Location | Direction |
 |---|---|---|---|
 | LiveFeedService | localhost:6000 | `live_pb2_grpc.LiveFeedServiceStub` | Backend → Ingestor |
-| AnalyticsService | localhost:50051 | `analytics/analytics_client.py` | Backend → C++ Engine |
+| AnalyticsService | localhost:50051 | `app/services/analytics/cpp_client.py` | Backend → C++ Engine |
 
 ## C++ Engine Client Pattern
 ```python
-# backend/analytics/analytics_client.py
+# backend/app/services/analytics/cpp_client.py
 class CppAnalyticsClient:
     def __init__(self, host, port, timeout_ms=100):
         self.channel = grpc.insecure_channel(f"{host}:{port}")
@@ -37,7 +37,7 @@ class CppAnalyticsClient:
 
 ## Market Ingestor Client Pattern
 ```python
-# backend/main.py:867
+# backend/app/main.py:867
 async with grpc.aio.insecure_channel("localhost:6000") as channel:
     stub = live_pb2_grpc.LiveFeedServiceStub(channel)
     async for msg in stub.StreamSnapshots(SubscribeRequest(source="BINANCE")):
@@ -73,11 +73,11 @@ grpcurl -plaintext localhost:6000 list
 
 # Test C++ engine with dummy snapshot
 python -c "
-from backend.analytics.analytics_client import CppAnalyticsClient
+from app.services.analytics.cpp_client import CppAnalyticsClient
 c = CppAnalyticsClient('localhost', 50051)
 print(c.process_snapshot({'timestamp':'now','bids':[[100,10]],'asks':[[101,15]],'mid_price':100.5}))
 "
 
 # Check proto compilation
-ls backend/rpc_stubs/*.py
+ls backend/app/grpc_stubs/*.py
 ```

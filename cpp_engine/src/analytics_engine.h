@@ -4,6 +4,7 @@
 #include <vector>
 #include <deque>
 #include <cmath>
+#include <mutex>
 
 using analytics::Snapshot;
 using analytics::ProcessedSnapshot;
@@ -26,6 +27,8 @@ private:
     int classifyRegime(double spread_z, double obi, double volatility, double ofi);
     
     // State for OFI calculation
+    std::mutex engine_mutex;
+
     double prev_best_bid;
     double prev_best_ask;
     double prev_bid_q;
