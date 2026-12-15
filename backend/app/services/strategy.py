@@ -28,7 +28,7 @@ class BaseStrategy:
             "ofi_threshold": 0.3,
             "z_score_threshold": 2.0,
             "vpin_max": 0.7,
-            "spoof_threshold": 0.6,
+            "spoof_threshold": 0.6,       # spoofing_risk is 0-1 (FIX_PLAN P2-1)
         }
 
     def start(self):
@@ -227,7 +227,7 @@ class SpoofingCounterStrategy(BaseStrategy):
         if not self.is_active:
             return None
 
-        # Spoofing risk is 0 to 1
+        # spoofing_risk is on a 0-1 scale in both engines (FIX_PLAN P2-1)
         spoofing_risk = snapshot.get('spoofing_risk', 0.0)
 
         if self.position == 0:

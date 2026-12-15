@@ -11,7 +11,8 @@ export default function SpoofingRiskChart({ data = [] }) {
     // Get recent data for trend analysis (last 50 points)
     const recentData = data.slice(-50);
     const xData = recentData.map((d, i) => i); // Use index for x-axis
-    const spoofingRiskData = recentData.map(d => d.spoofing_risk || 0);
+    // spoofing_risk arrives on a 0-1 scale; this chart shows it as a percentage.
+    const spoofingRiskData = recentData.map(d => (d.spoofing_risk || 0) * 100);
     const volumeVolatilityData = recentData.map(d => (d.volume_volatility || 0) * 1000); // Scale for visibility
 
     // Identify spoofing events
