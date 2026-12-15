@@ -10,9 +10,8 @@ venv/
 pip-log.txt
 pip-delete-this-directory.txt
 
-# Protobuf generated files (keep source .proto, can be auto-generated later)
-*_pb2.py
-*_pb2_grpc.py
+# Protobuf generated files: backend/app/grpc_stubs and market_ingestor/rpc_stubs ARE committed on purpose
+# (the backend has no codegen step). Regenerate them when proto/ changes: docs/reference/data-model.md
 
 # Testing & Coverage
 .pytest_cache/
@@ -73,3 +72,6 @@ build/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Claude Code local state (agent worktrees, settings)
+.claude/

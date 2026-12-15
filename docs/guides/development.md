@@ -34,7 +34,14 @@ python -m pytest tests/requires_services    # needs TimescaleDB, the ingestor an
 - `pytest.ini` uses `asyncio_mode = auto` and skips `requires_services` by default (`norecursedirs`).
 - On Windows, set `PYTHONIOENCODING=utf-8` if a test crashes on emoji output (P4-8).
 
-Frontend: `cd frontend && npm run lint && npm run build`. There are no frontend unit tests yet.
+Frontend: `cd frontend && npm run build` (and `npm run lint`, which currently reports existing errors, P7-10). There are no frontend unit tests yet.
+
+**CI** (`.github/workflows/ci.yml`) runs the backend tests (Python 3.11), the ingestor tests, the frontend build and lint, and
+`docker compose build` on every push to `main` and every pull request.
+
+**Dependencies** are pinned in `backend/requirements.txt` (runtime), `backend/requirements-dev.txt` (adds test tools) and
+`market_ingestor/requirements.txt`. torch is pinned in `backend/Dockerfile`. To upgrade, bump a pin, run the tests and the
+Docker build, then commit.
 
 ## Common tasks
 

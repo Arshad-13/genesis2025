@@ -163,16 +163,21 @@ predictions, replay analytics and strategy P&L are not meaningful.
 - [ ] **P7-1 Frontend bundle is 5.4 MB in one chunk.** Fix: lazy-load pages (`React.lazy`), and split `plotly` and `lightweight-charts` into separate chunks.
 - [ ] **P7-2 Backend URLs are duplicated in 7 places.** `import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000"` is repeated in
   `pages/*` and `components/ControlsBar.jsx`, while `src/config/environment.js` exists but is never imported. Fix: use the config module everywhere.
-- [ ] **P7-3 Pin Python dependencies.** `backend/requirements.txt` is unpinned. Docker installs FastAPI 0.168 while the local venv has 0.128,
+- [x] ~~**P7-3 Pin Python dependencies.** `backend/requirements.txt` is unpinned. Docker installs FastAPI 0.168 while the local venv has 0.128,~~
   and newer FastAPI changes `app.routes` (included routers are lazy). Fix: pin the versions, using `requirements.freeze.txt` as a starting point.
-- [ ] **P7-4 Generated files are tracked in git.** `backend/reports/*.csv` and `backend/app/grpc_stubs/*_pb2*.py` are committed despite `.gitignore`.
+  - ✅ **Done 2026-12-15:** runtime deps pinned in `backend/requirements.txt` to the versions the suite was verified with; test tools moved to `requirements-dev.txt`; torch pinned (2.9.1) in the Dockerfile; ingestor pinned. Unused `passlib` and `alembic` dropped; stale `requirements.freeze.txt` removed. Verified: 110 passed / 2 skipped inside the Python 3.11 Docker image with the pinned stack.
+- [x] ~~**P7-4 Generated files are tracked in git.** `backend/reports/*.csv` and `backend/app/grpc_stubs/*_pb2*.py` are committed despite `.gitignore`.~~
   Fix: `git rm --cached` the reports. For the stubs, either commit them on purpose (and drop the ignore rule) or generate them in the Dockerfile and dev setup.
+  - ✅ **Done 2026-12-15:** `backend/reports/` untracked (files kept locally, still git-ignored). gRPC stubs are now committed **on purpose** (the backend has no codegen step); the contradictory `*_pb2*.py` ignore rule was removed. `.claude/` (agent worktrees) ignored by git and Docker.
 - [ ] **P7-5 The CSV replay dataset isn't in the Docker image.** The MarketPredict page uses `REPLAY_CSV_PATH` (default `data/l2_clean.csv`),
   which doesn't exist inside the container. Fix: mount `../data` into the backend service in `docker-compose.yml` and set `REPLAY_CSV_PATH`.
 - [ ] **P7-6 `backend/.env.example` is out of date.** It repeats the C++ block and lists `PROCESSED_QUEUE_SIZE`, which nothing reads.
   It also leaves out `REPLAY_CSV_PATH`, `REPORTS_DIR`, `MARKET_INGESTOR_*` and `S3_*`. Fix: keep it in sync with `docs/reference/configuration.md`.
-- [ ] **P7-7 No CI.** Add a workflow that runs `pytest`, `ruff`, the frontend build and the Docker builds on every PR.
+- [x] ~~**P7-7 No CI.** Add a workflow that runs `pytest`, `ruff`, the frontend build and the Docker builds on every PR.~~
+  - ✅ **Done 2026-12-15:** `.github/workflows/ci.yml`: backend tests (Python 3.11), ingestor tests, frontend build (+ lint, non-blocking until P7-10) and `docker compose build`, on pushes to `main` and all PRs.
 - [ ] **P7-9 Unused modules.** `backend/app/models/report.py` (`TradingReport`, which has its own `declarative_base`, so its table is
   never created) and `backend/app/schemas/requests.py` are imported nowhere. Fix: use them, for example to validate request bodies that are
   currently plain `dict`s, or delete them.
+- [ ] **P7-10 Frontend lint has 42 errors and 6 warnings** (mostly `no-unused-vars`, e.g. `liveAlerts` in a page). CI runs
+  lint with `continue-on-error`. Fix: clear the errors, then make the lint step blocking in `.github/workflows/ci.yml`.
 - [ ] **P7-8 The knowledge graph is stale.** `graphify-out/` still points at the old paths. Regenerate it (`/graphify . --update`).

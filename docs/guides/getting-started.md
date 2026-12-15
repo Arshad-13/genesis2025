@@ -51,8 +51,8 @@ Use this for backend development, since you get `--reload`.
 cd backend
 docker compose up -d timescaledb cpp-analytics market-ingestor
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-dev.txt                 # pinned runtime deps + test tools
+pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
 uvicorn app.main:app --reload --port 8000
 ```
 

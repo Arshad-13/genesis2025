@@ -19,6 +19,6 @@ python -m pytest                           # ~110 tests, no services needed
 | `scripts/` | Dataset preparation and loading, `status.py` |
 | `reports/` | Generated trade reports (git-ignored) |
 | `docker-compose.yml`, `Dockerfile` | The stack; images build from the repo root |
-| `requirements.txt` | Runtime dependencies (`requirements.freeze.txt` is a full pip freeze for reference) |
+| `requirements.txt`, `requirements-dev.txt` | Pinned runtime dependencies; dev adds the test tools (`pip install -r requirements-dev.txt`) |
 
 API: [docs/reference/api.md](../docs/reference/api.md) · Settings: [docs/reference/configuration.md](../docs/reference/configuration.md)

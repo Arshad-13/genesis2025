@@ -3,6 +3,7 @@
 # Keep the context small: never send the dataset, node_modules or VCS data to the daemon.
 
 .git
+.claude
 **/.git
 .github
 .opencode

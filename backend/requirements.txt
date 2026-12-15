@@ -1,30 +1,36 @@
-fastapi
-uvicorn
-pandas
-numpy
-pydantic
-websockets
-scikit-learn
-grpcio
-grpcio-tools
-protobuf
-sqlalchemy 
-asyncpg
-slowapi
-pytest
-pytest-asyncio
-pytest-cov
-httpx
-python-dotenv
+# Runtime dependencies for the backend, pinned to the versions the test suite is verified with.
+# Upgrade deliberately: bump a pin, run `python -m pytest` (and the Docker build), then commit.
+# torch is installed separately (CPU wheel index); see backend/Dockerfile and docs/guides/getting-started.md.
+# Dev/test tools: requirements-dev.txt.
 
-# Authentication & Security
-python-jose[cryptography]
-passlib[bcrypt]
-python-multipart
-pydantic[email]
-psycopg[binary]
-alembic
+# Web framework
+fastapi==0.128.0
+uvicorn==0.40.0
+websockets==15.0.1          # WebSocket support for uvicorn
+slowapi==0.1.9
+python-dotenv==1.2.1
+python-multipart==0.0.21
 
-# storage s3
+# Data and analytics
+numpy==2.4.0
+pandas==2.3.3
+scikit-learn==1.8.0
+
+# gRPC (stubs in app/grpc_stubs were generated with grpcio-tools 1.76.0 / protobuf 6.31.1;
+# the runtime must be at least those versions)
+grpcio==1.76.0
+grpcio-tools==1.76.0
+protobuf==6.33.2
+
+# Databases
+SQLAlchemy==2.0.45
+asyncpg==0.31.0
+psycopg[binary]==3.3.10          # SQLAlchemy driver (postgresql+psycopg://), as used in docker-compose
+
+# Auth
+pydantic[email]==2.12.5
+python-jose[cryptography]==3.5.0
+bcrypt==5.0.0
+
+# Report storage (optional S3 upload)
 boto3==1.34.0
-
