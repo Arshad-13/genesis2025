@@ -74,6 +74,6 @@ Load data: `./scripts/init_database.sh` (or `.ps1`) from the repo root. Frontend
 
 ## Navigation
 - `docs/README.md`: documentation index. `docs/FIX_PLAN.md`: phased defect list.
-- `graphify query "question"`: knowledge graph. **It's stale since the 2026-12-15 refactor** (old paths); regenerate with `/graphify . --update` (P7-8).
+- `graphify query "question"`: knowledge graph. Code graph regenerated 2026-12-16 for the `backend/app/` layout; refresh with `graphify update . --force` after big refactors.
 - `.opencode/skills/`: domain skill files.
 - `docs/archive/`: historical write-ups and the 2026-07 audit. Useful context, but not current.
