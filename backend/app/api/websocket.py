@@ -49,7 +49,11 @@ async def websocket_endpoint(
     (and ``symbol`` for LIVE) sets a new session's initial mode; it's ignored for an existing one.
     """
     async def refuse(reason: str):
+        # Accept, then close with 1008: closing before accept() makes the server answer the
+        # handshake with HTTP 403, which browsers report only as close code 1006 (no reason).
+        # Nothing is sent between the two, so a refused client never sees session data.
         logger.warning(f"WebSocket refused for session {session_id!r}: {reason}")
+        await websocket.accept()
         await websocket.close(code=POLICY_VIOLATION, reason=reason)
 
     if not _origin_allowed(websocket):
