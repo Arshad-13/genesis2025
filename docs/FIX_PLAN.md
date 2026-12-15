@@ -160,7 +160,8 @@ predictions, replay analytics and strategy P&L are not meaningful.
 
 ## Phase 7 — Frontend, tooling and developer experience
 
-- [ ] **P7-1 Frontend bundle is 5.4 MB in one chunk.** Fix: lazy-load pages (`React.lazy`), and split `plotly` and `lightweight-charts` into separate chunks.
+- [x] ~~**P7-1 Frontend bundle is 5.4 MB in one chunk.** Fix: lazy-load pages (`React.lazy`), and split `plotly` and `lightweight-charts` into separate chunks.~~
+  - ✅ **Done 2026-12-15:** protected pages are `React.lazy` routes; Plotly, lightweight-charts and React are separate vendor chunks (the CJS interop helper is pinned to the React chunk so the entry doesn't pull Plotly in). Initial load is now ~280 KB (entry 49 KB + React 228 KB) instead of 5.46 MB; Plotly (4.86 MB) loads only with a charting page. Not yet checked in a browser.
 - [ ] **P7-2 Backend URLs are duplicated in 7 places.** `import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000"` is repeated in
   `pages/*` and `components/ControlsBar.jsx`, while `src/config/environment.js` exists but is never imported. Fix: use the config module everywhere.
 - [x] ~~**P7-3 Pin Python dependencies.** `backend/requirements.txt` is unpinned. Docker installs FastAPI 0.168 while the local venv has 0.128,~~

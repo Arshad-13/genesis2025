@@ -105,5 +105,5 @@ these itself; `src/config/environment.js` exists but nothing imports it (P7-2).
 cd frontend
 npm install
 npm run dev      # http://localhost:5173
-npm run build    # dist/ (currently one ~5.4 MB chunk; P7-1)
+npm run build    # dist/: pages are lazy-loaded; Plotly (~4.9 MB) is its own chunk, loaded only by charting pages
 ```

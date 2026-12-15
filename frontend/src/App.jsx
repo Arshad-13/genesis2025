@@ -3,20 +3,29 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
+import { lazy, Suspense } from 'react';
 import Auth from './pages/Auth';
-import Dashboard from './pages/Dashboard';
-import Home from './pages/Home'; // Assuming you have a Home page
-import MarketPredict from './pages/MarketPredict';
-import Reports from './pages/Reports';
-import StrategyArena from './pages/StrategyArena';
-import SurveillanceDashboard from './pages/SurveillanceDashboard';
-import MicrostructureLab from './pages/MicrostructureLab';
+import Home from './pages/Home';
+
+// Protected pages are code-split: each loads (with its chart libraries) only when first visited.
+// Home and Auth stay in the main bundle so the first paint needs no extra request.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const MarketPredict = lazy(() => import('./pages/MarketPredict'));
+const Reports = lazy(() => import('./pages/Reports'));
+const StrategyArena = lazy(() => import('./pages/StrategyArena'));
+const SurveillanceDashboard = lazy(() => import('./pages/SurveillanceDashboard'));
+const MicrostructureLab = lazy(() => import('./pages/MicrostructureLab'));
+
+const pageFallback = (
+  <div style={{ padding: '2rem', color: '#8b949e', fontFamily: 'monospace' }}>Loading…</div>
+);
 
 function App() {
   return (
     <ErrorBoundary fallbackMessage="The application encountered an error. Please refresh the page.">
       <BrowserRouter>
         <AuthProvider>
+          <Suspense fallback={pageFallback}>
           <Routes>
             {/* Public Routes */}
             <Route path="/auth" element={<Auth />} />
@@ -99,6 +108,7 @@ function App() {
             {/* Fallback Route */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </AuthProvider>
       </BrowserRouter>
     </ErrorBoundary>
