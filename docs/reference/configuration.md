@@ -18,7 +18,7 @@ All configuration comes from environment variables. The backend loads `backend/.
 | `DB_PORT` | `5433` | 〃 | Host port; `5432` inside the compose network |
 | `DB_NAME` | `trading_hub` | 〃 | |
 | `DB_USER` / `DB_PASSWORD` | `postgres` / `postgres` | 〃 | Change them outside local dev |
-| `DB_POOL_MIN_SIZE` / `DB_POOL_MAX_SIZE` | `2` / `10` | 〃 | Each REPLAY session holds one connection (FIX_PLAN P3-1) |
+| `DB_POOL_MIN_SIZE` / `DB_POOL_MAX_SIZE` | `2` / `10` | 〃 | DB replay borrows a connection only for each batch query |
 | `DB_POOL_TIMEOUT` / `DB_COMMAND_TIMEOUT` | `30` / `60` | 〃 | Seconds |
 | `DB_MAX_RETRIES` / `DB_RETRY_DELAY` | `3` / `1.0` | 〃 | Connection retry policy |
 
@@ -29,15 +29,22 @@ All configuration comes from environment variables. The backend loads `backend/.
 | `USE_CPP_ENGINE` | `true` | `false` forces the Python analytics engine |
 | `CPP_ENGINE_HOST` / `CPP_ENGINE_PORT` | `localhost` / `50051` | `cpp-analytics` in Docker |
 | `MARKET_INGESTOR_HOST` / `MARKET_INGESTOR_PORT` | `localhost` / `6000` | `market-ingestor` in Docker |
-| `FRONTEND_URL` | `http://localhost:5173` | Added to the CORS allow-list (with `localhost:5173` and `127.0.0.1:5173`) |
+| `FRONTEND_URL` | `http://localhost:5173` | Added to the CORS and WebSocket-Origin allow-list (with `localhost:5173` and `127.0.0.1:5173`) |
 
-All in `app/config.py` except `FRONTEND_URL` (`app/main.py`).
+All in `app/config.py`.
+
+## Backend — sessions
+
+| Variable | Default | Notes |
+|---|---|---|
+| `MAX_SESSIONS_PER_USER` | `5` | Sessions one user may hold. At the cap, the user's least recently active sessions without a WebSocket are ended; if every session has one, the new WebSocket is closed with 1008 |
+| `SESSION_DETACHED_TTL_SECONDS` | `1800` | A session with no open WebSocket for this long is ended by the 5-minute cleanup task (its strategy and model state go with it) |
 
 ## Backend — paths
 
 | Variable | Default | Notes |
 |---|---|---|
-| `REPORTS_DIR` | `backend/reports` | Trade CSV reports and saved strategy profiles |
+| `REPORTS_DIR` | `backend/reports` | Per-user trade CSV reports (`users/<id>/`) and strategy profiles (`users/<id>/profiles/`). Files directly in this folder (written before 2026-12-15) are no longer served |
 | `DATA_DIR` | `<repo>/data` | |
 | `REPLAY_CSV_PATH` | `$DATA_DIR/l2_clean.csv` | CSV replay for `model-test` sessions. Not present in the Docker image unless you mount it (P7-5) |
 
@@ -58,7 +65,7 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 |---|---|
 | `S3_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` (`us-east-1`) | Upload trade reports to S3 (`app/services/reports.py`). Without them, reports are only stored locally |
 | `ALGORITHM` (`HS256`), `ACCESS_TOKEN_EXPIRE_MINUTES` (`1440`) | JWT settings |
-| `TEST_AUTH_BYPASS` | **Tests only.** `true` skips auth and the DB and C++ connections at startup. Never set it in a deployment |
+| `TEST_AUTH_BYPASS` | **Tests only.** `true` skips auth (HTTP and WebSocket; callers without a token act as user `0`) and the DB and C++ connections at startup. Never set it in a deployment |
 
 ## docker-compose
 
