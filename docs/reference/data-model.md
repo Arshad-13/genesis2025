@@ -2,19 +2,16 @@
 
 ## Market dataset — `data/l2_clean.csv`
 
-BTC/USDT level-2 order-book snapshots, 10 levels per side. 3,730,871 rows, about 1.17 GB. Git ignores it; see
+BTC/USDT level-2 order-book snapshots, 10 levels per side. 3,730,870 rows (~1.15 GB), 2023-01-09 22:17:40 → 2023-01-20 18:10:48 UTC, roughly 4 snapshots per second. Git ignores it; see
 [guides/data.md](../guides/data.md) for how to get it.
 
-> ⚠️ **The header doesn't describe the rows** (FIX_PLAN P1-1).
->
-> | | Column order |
-> |---|---|
-> | **Header says** | `bid_price_1..10, bid_volume_1..10, ask_price_1..10, ask_volume_1..10, ts` |
-> | **Rows actually are** | `bp1, bv1, bp2, bv2, …, bp10, bv10, ap1, av1, …, ap10, av10, ts` (interleaved per level) |
->
-> Anything that selects columns by header name gets prices and volumes mixed up. That includes pandas `df['bid_price_2']`,
-> the `COPY` in `scripts/init_database.*` and `ml/src/data_loader.py`. `backend/scripts/data/load_l2_data.py`
-> parses the layout correctly. The `ts` values are also wrong (they decode to 1970-01-20, P1-3).
+**Layout** (header and rows agree): `bid_price_1, bid_volume_1, …, bid_price_10, bid_volume_10, ask_price_1, ask_volume_1, …, ask_volume_10, ts`.
+`ts` is UTC ISO-8601 with millisecond precision. Read columns **by name**. Validate any copy of the file with
+`python backend/scripts/data/fix_dataset.py --check data/l2_clean.csv`.
+
+> **History (fixed 2026-12-15, FIX_PLAN P1-1/P1-3):** the file originally had a block-ordered header (`bid_price_1..10,
+> bid_volume_1..10, …`) over interleaved rows, and timestamps in 1970 (epoch ms read as µs). `fix_dataset.py` repairs such a
+> file; `init_database.*` and `load_l2_data.py` refuse to load it. The unrepaired original is kept locally as `data/l2_clean.legacy.csv`.
 
 ## TimescaleDB
 
@@ -30,7 +27,6 @@ Created by `scripts/init_database.sh` and `.ps1`. Read by the backend through as
 | `ask_price_1` … `ask_price_10` | `DOUBLE PRECISION` |
 | `ask_volume_1` … `ask_volume_10` | `DOUBLE PRECISION` |
 
-Because of the CSV problem above, a database loaded with `init_database.*` has scrambled columns (P1-2).
 `backend/scripts/data/optimize_db.sql` adds the extra indexes.
 
 ### Application tables (SQLAlchemy, created at startup when `DATABASE_URL` is set)

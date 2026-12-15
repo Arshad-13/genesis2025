@@ -86,7 +86,7 @@ def main():
         print("\nNext steps:")
         print("1. Start backend: uvicorn main:app --host 0.0.0.0 --port 8000")
         print("2. Start frontend: npm run dev (in the frontend folder)")
-        print("3. Load data (optional): python loader/load_l2_data.py")
+        print("3. Load data (optional): python backend/scripts/data/load_l2_data.py (or scripts/init_database.sh)")
         return 0
     else:
         print("❌ Some tests failed. Check the errors above.")

@@ -31,8 +31,8 @@ npm install
 npm run dev                         # http://localhost:5173
 ```
 
-> ⚠️ `init_database.*` loads the CSV with its mislabelled header, so the replay data has scrambled columns
-> (FIX_PLAN P1-1 and P1-2). The UI runs, but the replay numbers aren't meaningful until Phase 1 is done.
+> ⚠️ The DeepLOB checkpoints in `ml/checkpoints/` were trained on the old, mislabelled data, so model predictions aren't
+> meaningful until the model is retrained (FIX_PLAN P1-4). Replay data and analytics are correct.
 
 Then open http://localhost:5173, register an account and go to the Dashboard.
 
