@@ -92,8 +92,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
   (`cpp_engine/src/analytics_engine.cpp:69`). Switching engines therefore changes the numbers.
   - Fix: implement the missing features, or document which fields come only from Python and fill them on the Python side. Add a parity test that runs the same snapshots through both engines.
 - [ ] **P2-6 C++ OBI defaults to `20.0`** (`analytics_engine.cpp:28`) when the book is empty. It should be `0.0`.
-- [ ] **P2-7 AlertManager deduplication almost never fires.** Dedup keys include changing numbers, and severity casing is inconsistent (`'MEDIUM'` vs `'medium'`)
+- [x] ~~**P2-7 AlertManager deduplication almost never fires.** Dedup keys include changing numbers, and severity casing is inconsistent (`'MEDIUM'` vs `'medium'`)~~
   (`core.py:326` onward). Fix: build the key from type and level only, and normalise severity.
+  - ✅ **Done 2026-12-15:** the dedup key is now `type|severity` (plus `side` when the alert has one, e.g. BID vs ASK spoofing); the message and numeric details are no longer part of it. Severity is always lowercase (`low|medium|high|critical`): the trade-anomaly producers were fixed and `AlertManager` normalises anything else (`normalize_severity`). The frontend already compared lowercase strings. `get_alert_history(0)` now returns `[]` instead of everything. Tests: `backend/tests/test_alert_dedup.py`.
 
 ---
 

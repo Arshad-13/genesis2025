@@ -3,7 +3,6 @@ import numpy as np
 from datetime import datetime, timedelta
 from sklearn.cluster import KMeans
 from collections import deque, defaultdict
-import hashlib
 from typing import Dict, List, Tuple, Optional
 import threading
 import time
@@ -134,7 +133,7 @@ class TradeClassifier:
             if rapid_trading:
                 anomalies.append({
                     'type': 'RAPID_TRADING',
-                    'severity': 'MEDIUM',
+                    'severity': 'medium',
                     'message': rapid_trading['message'],
                     'timestamp': last_5_trades[-1]['timestamp'],
                     'trade_count': rapid_trading['trade_count'],
@@ -172,7 +171,7 @@ class AnomalyDetectionUtils:
                 'z_score': z_score,
                 'avg': avg_volume,
                 'std': std_volume,
-                'severity': 'MEDIUM' if abs(z_score) < 5 else 'HIGH'
+                'severity': 'medium' if abs(z_score) < 5 else 'high'
             }
         return None
     
@@ -320,13 +319,26 @@ class DataValidator:
         if DataValidator._is_valid_number(value):
             return float(value)
         return default
-from typing import Dict, List, Tuple, Optional
+# Severity is always one of these lowercase strings (FIX_PLAN P2-7). Every producer emits lowercase,
+# and AlertManager normalises anything else on the way in, so consumers (API, UI) can compare exactly.
+SEVERITY_LEVELS = ("low", "medium", "high", "critical")
+
+
+def normalize_severity(severity) -> str:
+    """Return ``severity`` as one of SEVERITY_LEVELS (lowercase). Unknown values become 'medium'."""
+    s = str(severity or "").strip().lower()
+    return s if s in SEVERITY_LEVELS else "medium"
+
 
 class AlertManager:
-    """Manages alert deduplication, severity escalation, and audit logging."""
+    """Manages alert deduplication, severity escalation, and audit logging.
+
+    Dedup key: (type, severity, side). It deliberately excludes the message and every numeric
+    detail, which change on every tick and used to make the key unique (FIX_PLAN P2-7).
+    """
     def __init__(self, dedup_window_seconds=5):
         self.dedup_window = dedup_window_seconds
-        self.recent_alerts = {}  # alert_hash -> last_seen_timestamp
+        self.recent_alerts = {}  # dedup key -> last_seen_timestamp
         self.alert_history = deque(maxlen=1000)  # Audit log
         self.alert_counts = defaultdict(int)  # Counter per alert type
         self.escalation_thresholds = {
@@ -336,12 +348,16 @@ class AlertManager:
         }
         
     def _hash_alert(self, alert):
-        """Generate unique hash for alert deduplication."""
-        key = f"{alert['type']}_{alert['message']}"
-        return hashlib.md5(key.encode()).hexdigest()
+        """Dedup key: alert type + severity level (+ book side when the alert has one)."""
+        side = alert.get('side')
+        key = f"{alert['type']}|{normalize_severity(alert.get('severity'))}"
+        if side:
+            key += f"|{str(side).upper()}"
+        return key
     
     def should_suppress(self, alert, current_time):
         """Check if alert should be suppressed due to recent occurrence."""
+        alert['severity'] = normalize_severity(alert.get('severity'))
         alert_hash = self._hash_alert(alert)
         
         if alert_hash in self.recent_alerts:
@@ -358,6 +374,7 @@ class AlertManager:
     def escalate_severity(self, alert):
         """Escalate alert severity based on frequency."""
         alert_type = alert['type']
+        alert['severity'] = normalize_severity(alert.get('severity'))
         self.alert_counts[alert_type] += 1
         
         if alert_type in self.escalation_thresholds:
@@ -376,12 +393,14 @@ class AlertManager:
         self.alert_history.append({
             "timestamp": timestamp,
             "type": alert['type'],
-            "severity": alert['severity'],
+            "severity": normalize_severity(alert.get('severity')),
             "message": alert['message']
         })
     
     def get_alert_history(self, limit=100):
-        """Retrieve recent alert history."""
+        """Retrieve recent alert history (newest last). ``limit <= 0`` returns an empty list."""
+        if limit <= 0:
+            return []
         return list(self.alert_history)[-limit:]
     
     def get_alert_stats(self):
