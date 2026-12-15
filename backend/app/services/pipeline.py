@@ -14,8 +14,11 @@ Per session (started by the WebSocket endpoint, see app/api/websocket.py):
 
 Process-wide (started in the app lifespan, see app/main.py):
 
-    live_grpc_loop:       market_ingestor gRPC stream -> state.raw_snapshot_queue (only while mode == LIVE)
-    live_data_dispatcher: state.raw_snapshot_queue -> every active session's raw queue
+    live_grpc_loop:       market_ingestor gRPC stream -> state.raw_snapshot_queue (only while some session is LIVE)
+    live_data_dispatcher: state.raw_snapshot_queue -> the raw queue of every active session in LIVE mode
+
+The data mode is per session (UserSession.mode). Feeder tasks are started, stopped and swapped on a
+mode change by app/services/session_lifecycle.py.
 """
 import asyncio
 import logging
@@ -44,7 +47,6 @@ from app.state import (
     manager,
     metrics,
     raw_snapshot_queue,
-    runtime,
     session_manager,
     snapshot_processor,
     strategy_manager,
@@ -114,97 +116,105 @@ async def session_analytics_worker_async(session: UserSession):
     logger.info(f"Async analytics worker stopped for session {session.session_id}")
 
 
-async def session_replay_loop(session: UserSession):
-    """Replay loop for individual session."""
-    logger.info(f"Starting replay loop for session {session.session_id}")
-    
-    conn = None
+async def _fetch_replay_batch(last_ts, limit):
+    """Fetch one batch of l2_orderbook rows, holding a pooled connection only for the query (P3-1)."""
+    conn = await get_connection()
     try:
-        conn = await get_connection()
-        
-        QUERY_BATCH = """
-            SELECT *
-            FROM l2_orderbook
-            WHERE ts > $1
-            ORDER BY ts
-            LIMIT $2
-        """
-        
-        consecutive_errors = 0
-        max_consecutive_errors = 5
-        
-        while session.is_active():
-            try:
-                if session.state != "PLAYING":
-                    await asyncio.sleep(0.1)
+        return await conn.fetch(_REPLAY_QUERY_BATCH, last_ts, limit)
+    finally:
+        await return_connection(conn)
+
+
+_REPLAY_QUERY_BATCH = """
+    SELECT *
+    FROM l2_orderbook
+    WHERE ts > $1
+    ORDER BY ts
+    LIMIT $2
+"""
+
+
+async def session_replay_loop(session: UserSession):
+    """DB replay feeder for one session (REPLAY mode, replay_source == "DB").
+
+    Started and cancelled by app.services.session_lifecycle. It borrows a pooled connection
+    only while fetching each batch of REPLAY_BATCH_SIZE rows, so idle or paused sessions hold none.
+    """
+    logger.info(f"Starting replay loop for session {session.session_id}")
+
+    consecutive_errors = 0
+    max_consecutive_errors = 5
+    
+    while session.is_active():
+        try:
+            if session.state != "PLAYING":
+                await asyncio.sleep(0.1)
+                continue
+            
+            # Refill buffer if empty
+            if not session.replay_buffer:
+                last_ts = session.cursor_ts or datetime(2020, 1, 1)
+                
+                try:
+                    rows = await _fetch_replay_batch(last_ts, REPLAY_BATCH_SIZE)
+                except Exception as db_err:
+                    logger.error(f"Session {session.session_id} DB error: {db_err}")
+                    consecutive_errors += 1
+                    
+                    if consecutive_errors >= max_consecutive_errors:
+                        logger.error(f"Session {session.session_id}: Too many DB errors")
+                        break
+                    
+                    await asyncio.sleep(1.0)
                     continue
                 
-                # Refill buffer if empty
-                if not session.replay_buffer:
-                    last_ts = session.cursor_ts or datetime(2020, 1, 1)
-                    
-                    try:
-                        rows = await conn.fetch(QUERY_BATCH, last_ts, REPLAY_BATCH_SIZE)
-                    except Exception as db_err:
-                        logger.error(f"Session {session.session_id} DB error: {db_err}")
-                        consecutive_errors += 1
-                        
-                        if consecutive_errors >= max_consecutive_errors:
-                            logger.error(f"Session {session.session_id}: Too many DB errors")
-                            break
-                        
-                        await asyncio.sleep(1.0)
-                        continue
-                    
-                    if not rows:
-                        logger.info(f"Session {session.session_id}: Replay finished")
-                        session.stop()
-                        continue
-                    
-                    consecutive_errors = 0
-                    
-                    for r in rows:
-                        session.replay_buffer.append(dict(r))
+                if not rows:
+                    logger.info(f"Session {session.session_id}: Replay finished")
+                    session.stop()
+                    continue
                 
-                # Pop next row
-                row = session.replay_buffer.popleft()
-                session.cursor_ts = row["ts"]
-                session.last_activity = datetime.now()
+                consecutive_errors = 0
                 
-                snapshot = db_row_to_snapshot(row)
-                
-                # Process snapshot
-                try:
-                    # Backpressure handling: check queue size before pushing
-                    queue_size = session.raw_snapshot_queue.qsize()
-                    if queue_size > BACKPRESSURE_THRESHOLD:
-                        logger.warning(f"Session {session.session_id}: High backpressure ({queue_size}/{RAW_QUEUE_SIZE}), skipping snapshot")
-                        metrics.record_error("queue_backpressure")
-                        await asyncio.sleep(0.5)  # Slow down replay
-                        continue
-                    
-                    session.raw_snapshot_queue.put_nowait(snapshot)
-                    consecutive_errors = 0  # Reset on success
-                except queue.Full:
-                    logger.warning(f"Session {session.session_id}: Queue full, dropping snapshot")
-                    metrics.record_error("queue_full")
-                    consecutive_errors += 1
-                
-                # Replay speed
-                await asyncio.sleep(0.25 / session.speed)
+                for r in rows:
+                    session.replay_buffer.append(dict(r))
             
-            except Exception as e:
-                logger.error(f"Session {session.session_id} loop error: {e}")
+            # Pop next row
+            row = session.replay_buffer.popleft()
+            session.cursor_ts = row["ts"]
+            session.last_activity = datetime.now()
+            
+            snapshot = db_row_to_snapshot(row)
+            
+            # Process snapshot
+            try:
+                # Backpressure handling: check queue size before pushing
+                queue_size = session.raw_snapshot_queue.qsize()
+                if queue_size > BACKPRESSURE_THRESHOLD:
+                    logger.warning(f"Session {session.session_id}: High backpressure ({queue_size}/{RAW_QUEUE_SIZE}), skipping snapshot")
+                    metrics.record_error("queue_backpressure")
+                    await asyncio.sleep(0.5)  # Slow down replay
+                    continue
+                
+                session.raw_snapshot_queue.put_nowait(snapshot)
+                consecutive_errors = 0  # Reset on success
+            except queue.Full:
+                logger.warning(f"Session {session.session_id}: Queue full, dropping snapshot")
+                metrics.record_error("queue_full")
                 consecutive_errors += 1
-                
-                if consecutive_errors >= max_consecutive_errors:
-                    break
-                
-                await asyncio.sleep(0.5)
-    
-    finally:
-        if conn:
-            await return_connection(conn)
+            
+            # Replay speed
+            await asyncio.sleep(0.25 / session.speed)
+        
+        except Exception as e:
+            logger.error(f"Session {session.session_id} loop error: {e}")
+            consecutive_errors += 1
+            
+            if consecutive_errors >= max_consecutive_errors:
+                break
+            
+            await asyncio.sleep(0.5)
+
+    logger.info(f"Replay loop stopped for session {session.session_id}")
 
 
 async def session_broadcast_loop(session: UserSession):
@@ -379,8 +389,9 @@ async def live_data_dispatcher():
             async with session_manager._lock:
                 current_sessions = list(session_manager.sessions.values())
 
+            # Only sessions in LIVE mode get live data (P3-3 / P4-3); REPLAY sessions have their own feeder.
             for session in current_sessions:
-                if session.is_active():
+                if session.is_active() and session.mode == "LIVE":
                     try:
                         session.raw_snapshot_queue.put_nowait(snapshot)
                     except (queue.Full, AttributeError):
@@ -408,9 +419,8 @@ async def live_grpc_loop():
                 async for msg in stub.StreamSnapshots(
                     live_pb2.SubscribeRequest(source="BINANCE")
                 ):
-                    if runtime.mode != "LIVE":
-                        logger.debug(f"Skipping message, MODE={runtime.mode}")
-                        continue
+                    if not session_manager.has_live_sessions():
+                        continue  # nobody is in LIVE mode: drop the message
 
                     logger.info(f"Received live snapshot: symbol={msg.symbol}, mid_price={msg.mid_price}")
 

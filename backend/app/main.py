@@ -41,7 +41,12 @@ from app.core.database import Base, engine as db_engine  # noqa: E402
 from app.core.db_pool import close_all_connections, get_connection_pool  # noqa: E402
 from app.services.engine_control import initialize_cpp_engine  # noqa: E402
 from app.services.pipeline import live_data_dispatcher, live_grpc_loop  # noqa: E402
-from app.state import inference_engine, session_manager, strategy_manager  # noqa: E402
+from app.services.session_lifecycle import (  # noqa: E402
+    SessionNotFound,
+    cleanup_stale_sessions,
+    end_all_sessions,
+)
+from app.state import inference_engine  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -83,16 +88,10 @@ async def lifespan(app: FastAPI):
     async def cleanup_sessions_periodically():
         while True:
             await asyncio.sleep(300)  # Every 5 minutes
-            inactive_sids = []
-            async with session_manager._lock:
-                for sid, session in session_manager.sessions.items():
-                    if not session.is_active():
-                        inactive_sids.append(sid)
-            for sid in inactive_sids:
-                logger.info(f"Cleaning up inactive session {sid}")
-                await session_manager.delete_session(sid)
-                inference_engine.cleanup_session(sid)
-                strategy_manager.cleanup_session(sid)
+            try:
+                await cleanup_stale_sessions()
+            except Exception as e:
+                logger.error(f"Session cleanup failed: {e}")
     
     cleanup_task = asyncio.create_task(cleanup_sessions_periodically())
     
@@ -109,6 +108,12 @@ async def lifespan(app: FastAPI):
         await cleanup_task
     except asyncio.CancelledError:
         pass
+
+    # Stop every session's feeder and workers before the DB pool closes.
+    try:
+        await asyncio.wait_for(end_all_sessions(), timeout=3.0)
+    except Exception as e:
+        logger.warning(f"Could not stop all sessions cleanly: {e}")
     
     try:
         # Close database connections
@@ -141,11 +146,16 @@ PUBLIC_PATHS = {
     "/auth/login", "/auth/register", "/health", "/docs", "/openapi.json", "/redoc"
 }
 
-ALLOWED_ORIGINS = {
-    os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/"),
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-}
+ALLOWED_ORIGINS = config.ALLOWED_ORIGINS  # FRONTEND_URL + the Vite dev origins
+
+
+@app.exception_handler(SessionNotFound)
+async def session_not_found_handler(request: Request, exc: SessionNotFound):
+    """Missing and not-owned sessions both answer 404, so ids of other users' sessions don't leak."""
+    return JSONResponse(
+        status_code=404,
+        content={"status": "error", "message": exc.message, "detail": exc.message},
+    )
 
 @app.middleware("http")
 async def cors_auth_middleware(request: Request, call_next):
@@ -162,16 +172,16 @@ async def cors_auth_middleware(request: Request, call_next):
         }
         return Response(status_code=200, headers=headers)
 
+    # The WebSocket route authenticates its own handshake (app/api/websocket.py); HTTP
+    # middleware never sees WebSocket scopes anyway.
     if request.url.path in PUBLIC_PATHS or request.url.path.startswith("/ws/"):
         response = await call_next(request)
-    elif os.getenv("TEST_AUTH_BYPASS", "").lower() == "true":
+    elif auth.auth_bypass_enabled():
+        # Tests: a valid token still identifies its user; otherwise BYPASS_USER_ID.
+        request.state.user_id = auth.resolve_user_id(request.cookies, request.headers)
         response = await call_next(request)
     else:
-        token = request.cookies.get("access_token")
-        if not token:
-            auth_header = request.headers.get("Authorization", "")
-            if auth_header.startswith("Bearer "):
-                token = auth_header[7:]
+        token = auth.token_from(request.cookies, request.headers)
 
         if not token:
             response = JSONResponse(
@@ -179,14 +189,16 @@ async def cors_auth_middleware(request: Request, call_next):
                 content={"detail": "Not authenticated"}
             )
         else:
-            from app.api.auth import _verify_token
-            payload = _verify_token(token)
+            payload = auth._verify_token(token)
             if payload is None:
                 response = JSONResponse(
                     status_code=401,
                     content={"detail": "Invalid authentication credentials"}
                 )
             else:
+                # Routes that need the caller read it with auth.get_current_user_id. A token
+                # whose `sub` isn't an integer passes here and gets 401 from those routes.
+                request.state.user_id = auth.user_id_from_token(token)
                 response = await call_next(request)
 
     response.headers["Access-Control-Allow-Origin"] = origin if origin in ALLOWED_ORIGINS else "http://localhost:5173"

@@ -68,6 +68,8 @@ class MetricsCollector:
             "error_breakdown": dict(self.error_counts),
             "last_snapshot_ago_seconds": round(time.time() - self.last_snapshot_time, 1) if self.last_snapshot_time else None,
             "mode": self._runtime.mode if self._runtime else None,
+            "sessions_by_mode": self._runtime.mode_counts() if self._runtime else {},
+            "live_symbol": self._runtime.active_symbol if self._runtime else None,
             "engine": self._runtime.engine_mode if self._runtime else "unknown",
             "cpp_avg_latency_ms": round(cpp_avg, 3),
             "python_avg_latency_ms": round(py_avg, 3),

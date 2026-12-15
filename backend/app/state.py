@@ -4,8 +4,9 @@ Everything that used to be a module-level global in the old monolithic main.py l
 Mutable scalar state (mode, active symbol, selected engine) is kept on ``runtime`` so every
 module reads the current value instead of a stale copy bound at import time.
 
-Note: these objects are shared by *all* sessions/users (one analytics engine, one global
-mode). That is current behaviour, tracked as a known issue in docs/FIX_PLAN.md.
+Note: these objects are shared by *all* sessions/users (one analytics engine). That is current
+behaviour, tracked as a known issue in docs/FIX_PLAN.md. The data mode is per session
+(UserSession.mode); ``runtime.mode`` is only a summary of it.
 """
 import queue
 import threading
@@ -26,11 +27,24 @@ class RuntimeState:
     """Mutable runtime flags (previously ``global`` variables in main.py)."""
 
     def __init__(self):
-        self.mode = "REPLAY"          # REPLAY | LIVE | SIMULATION
-        self.active_source = None     # e.g. "BINANCE"
-        self.active_symbol = None     # e.g. "BTCUSDT"
+        self.active_source = None     # e.g. "BINANCE"; set by the latest LIVE request
+        self.active_symbol = None     # symbol the ingestor streams (process-wide, last LIVE request wins)
         self.engine_mode = "unknown"  # "cpp" | "python" | "unknown"
         self.cpp_client = None        # CppAnalyticsClient once connected
+
+    # The data mode is per session since FIX_PLAN P3-3 (UserSession.mode). These summarise it for
+    # /health and /metrics, which used to report a single global mode.
+    def mode_counts(self) -> dict:
+        """Active sessions per mode, e.g. {"LIVE": 1, "REPLAY": 2}."""
+        return session_manager.mode_counts()
+
+    @property
+    def mode(self) -> str:
+        """REPLAY, LIVE or MIXED, summarising the active sessions (REPLAY when there are none)."""
+        counts = self.mode_counts()
+        if counts.get("LIVE") and counts.get("REPLAY"):
+            return "MIXED"
+        return "LIVE" if counts.get("LIVE") else "REPLAY"
 
 
 runtime = RuntimeState()
