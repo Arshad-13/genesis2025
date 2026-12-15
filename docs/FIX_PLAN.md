@@ -251,9 +251,10 @@ predictions, replay analytics and strategy P&L are not meaningful.
   It also leaves out `REPLAY_CSV_PATH`, `REPORTS_DIR`, `MARKET_INGESTOR_*` and `S3_*`. Fix: keep it in sync with `docs/reference/configuration.md`.
 - [x] ~~**P7-7 No CI.** Add a workflow that runs `pytest`, `ruff`, the frontend build and the Docker builds on every PR.~~
   - ✅ **Done 2026-12-15:** `.github/workflows/ci.yml`: backend tests (Python 3.11), ingestor tests, frontend build (+ lint, non-blocking until P7-10) and `docker compose build`, on pushes to `main` and all PRs.
-- [ ] **P7-9 Unused modules.** `backend/app/models/report.py` (`TradingReport`, which has its own `declarative_base`, so its table is
+- [x] ~~**P7-9 Unused modules.** `backend/app/models/report.py` (`TradingReport`, which has its own `declarative_base`, so its table is~~
   never created) and `backend/app/schemas/requests.py` are imported nowhere. Fix: use them, for example to validate request bodies that are
   currently plain `dict`s, or delete them.
+  - ✅ **Done 2026-12-16:** both deleted. `schemas/requests.py` described message types and modes the API doesn't have (`subscribe`, `backtest`) and used the Pydantic v1 `validator`; `TradingReport` mapped a table that was never created (reports are files). Typed request bodies are still worth adding for the `dict` endpoints, from the real shapes in `docs/reference/api.md`.
 - [x] ~~**P7-10 Frontend lint has 42 errors and 6 warnings** (mostly `no-unused-vars`, e.g. `liveAlerts` in a page). CI runs~~
   lint with `continue-on-error`. Fix: clear the errors, then make the lint step blocking in `.github/workflows/ci.yml`.
   - ✅ **Done 2026-12-16:** 0 errors. `LiquidityGapChart` derives its fallback mid price from `data` instead of writing a ref during render; `Toast` declares its exit handler before the timer effect (and reads `onClose` through a ref, so inline callbacks don't restart the timer); MarketPredict picks its random session id in a lazy `useState` initialiser; `useAuth`/`AuthContext` moved to `contexts/useAuth.js` so `AuthContext.jsx` exports only the provider (Fast Refresh); unused state (`liveAlerts`, `vpinHistory`), props and catch bindings removed; `argsIgnorePattern: '^[A-Z_]'` so `icon: Icon` props count as used. The CI lint step is now blocking. Build verified; **not yet checked in a browser.**

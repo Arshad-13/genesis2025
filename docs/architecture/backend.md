@@ -29,7 +29,7 @@ backend/
 │   │   ├── database.py        SQLAlchemy engine/session (users, alert rules) from DATABASE_URL
 │   │   ├── db_pool.py         asyncpg pool for the l2_orderbook market data (DB_* vars)
 │   │   └── serialization.py   sanitize(): numpy/NaN/datetime → JSON-safe values
-│   ├── models/              SQLAlchemy models: User, CustomAlertRule, CustomAlertHistory (report.py is unused)
+│   ├── models/              SQLAlchemy models: User, CustomAlertRule, CustomAlertHistory
 │   ├── schemas/             Pydantic request/response models (auth)
 │   ├── grpc_stubs/          Generated from /proto; imported as app.grpc_stubs.*
 │   └── services/
