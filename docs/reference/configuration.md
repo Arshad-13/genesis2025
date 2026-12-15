@@ -39,7 +39,7 @@ All in `app/config.py` except `FRONTEND_URL` (`app/main.py`).
 |---|---|---|
 | `REPORTS_DIR` | `backend/reports` | Trade CSV reports and saved strategy profiles |
 | `DATA_DIR` | `<repo>/data` | |
-| `REPLAY_CSV_PATH` | `$DATA_DIR/l2_clean.csv` | CSV replay for `model-test` sessions. Not present in the Docker image unless you mount it (P7-5) |
+| `REPLAY_CSV_PATH` | `$DATA_DIR/l2_clean.csv` | CSV replay for `model-test` sessions. Compose sets `/data/l2_clean.csv` and mounts the repo's `data/` there read-only |
 
 The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local) or `/app/ml/checkpoints` (Docker).
 

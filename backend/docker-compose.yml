@@ -108,6 +108,10 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@timescaledb:5432/${POSTGRES_DB:-trading_hub}
       SECRET_KEY: ${SECRET_KEY}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      # CSV replay dataset for the MarketPredict page (FIX_PLAN P7-5). Read-only mount of the repo's data/ folder.
+      REPLAY_CSV_PATH: /data/l2_clean.csv
+    volumes:
+      - ../data:/data:ro
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
       interval: 15s

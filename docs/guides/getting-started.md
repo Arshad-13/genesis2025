@@ -75,5 +75,5 @@ LIVE has known accuracy issues (P1-5, P2-4).
 | Every API call returns 401 | Log in first. The cookie is httpOnly, and fetches must use `credentials: "include"` |
 | CORS error in the browser | The frontend origin must be `FRONTEND_URL`, `localhost:5173` or `127.0.0.1:5173` |
 | Replay never starts | Database empty, or the pool is exhausted (10 sessions max, P3-1). Check `GET /db/health` |
-| MarketPredict shows nothing in Docker | The CSV isn't in the image (P7-5). Mount `data/` and set `REPLAY_CSV_PATH` |
+| MarketPredict shows nothing in Docker | Compose mounts `../data` read-only at `/data`; check that `data/l2_clean.csv` exists on the host |
 | `engine: python` in `/engine/status` | The C++ engine isn't reachable. Check `docker compose logs cpp-analytics` |

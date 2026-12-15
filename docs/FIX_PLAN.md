@@ -170,8 +170,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
 - [x] ~~**P7-4 Generated files are tracked in git.** `backend/reports/*.csv` and `backend/app/grpc_stubs/*_pb2*.py` are committed despite `.gitignore`.~~
   Fix: `git rm --cached` the reports. For the stubs, either commit them on purpose (and drop the ignore rule) or generate them in the Dockerfile and dev setup.
   - ✅ **Done 2026-12-15:** `backend/reports/` untracked (files kept locally, still git-ignored). gRPC stubs are now committed **on purpose** (the backend has no codegen step); the contradictory `*_pb2*.py` ignore rule was removed. `.claude/` (agent worktrees) ignored by git and Docker.
-- [ ] **P7-5 The CSV replay dataset isn't in the Docker image.** The MarketPredict page uses `REPLAY_CSV_PATH` (default `data/l2_clean.csv`),
+- [x] ~~**P7-5 The CSV replay dataset isn't in the Docker image.** The MarketPredict page uses `REPLAY_CSV_PATH` (default `data/l2_clean.csv`),~~
   which doesn't exist inside the container. Fix: mount `../data` into the backend service in `docker-compose.yml` and set `REPLAY_CSV_PATH`.
+  - ✅ **Done 2026-12-15:** compose mounts `../data` read-only at `/data` in the backend service and sets `REPLAY_CSV_PATH=/data/l2_clean.csv`. Verified with `docker compose run --no-deps backend`: the path exists and has the corrected header.
 - [ ] **P7-6 `backend/.env.example` is out of date.** It repeats the C++ block and lists `PROCESSED_QUEUE_SIZE`, which nothing reads.
   It also leaves out `REPLAY_CSV_PATH`, `REPORTS_DIR`, `MARKET_INGESTOR_*` and `S3_*`. Fix: keep it in sync with `docs/reference/configuration.md`.
 - [x] ~~**P7-7 No CI.** Add a workflow that runs `pytest`, `ruff`, the frontend build and the Docker builds on every PR.~~
