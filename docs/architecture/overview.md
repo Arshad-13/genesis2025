@@ -51,20 +51,23 @@ The backend runs in one global mode, set with `POST /mode`:
 Every snapshot, whatever its source, follows the same path:
 
 1. **Feeder** puts raw snapshots on the session's `raw_snapshot_queue` (`app/services/pipeline.py`).
-2. **`session_analytics_worker_async`** takes each one off the queue and:
-   - computes features through `SnapshotProcessor`, which calls the C++ engine and falls back to the Python `AnalyticsEngine` after repeated failures;
+2. **`session_analytics_worker_async`** takes each one off the queue and, in a worker thread (`ANALYTICS_WORKERS`), one snapshot at a time:
+   - computes features through the session's own `SnapshotProcessor`: C++ core features plus the Python-only features, or the Python
+     `AnalyticsEngine` alone (fallback after repeated C++ failures);
    - appends the snapshot to the session's DeepLOB window and predicts once it holds 100 snapshots (`app/services/inference.py`);
-   - steps the session's `PortfolioEngine` (four strategies) (`app/services/strategy.py`);
+
+   then, on the event loop:
+   - steps the session's `PortfolioEngine` (four strategies) with the processed snapshot (`app/services/strategy.py`);
    - evaluates the session's custom alert rules (`app/services/alerts.py`).
 3. **`session_broadcast_loop`** sends `snapshot`, `trade_event` and `custom_alerts` messages to the session's WebSocket.
 
 ## Sessions and shared state
 
 - A **session** (`app/services/sessions.py`) is created by the first WebSocket connect for a `session_id`. It has its own
-  queues, replay cursor, speed, buffer, strategy portfolio and model window.
-- **Shared by every session** (`app/state.py`): the global mode, the analytics engine instance and its C++ client, the
-  recent-snapshot buffer behind `/features` and `/anomalies`, and the metrics. Because the analytics engine is shared,
-  stateful features mix across sessions (FIX_PLAN P2-3).
+  queues, replay cursor, speed, buffer, strategy portfolio, model window and **analytics engine** (Python engine plus its own state
+  in the C++ engine), released when the session ends.
+- **Shared by every session** (`app/state.py`): the global mode, the C++ gRPC client, the recent-snapshot buffer behind `/features`
+  and `/anomalies`, the engine alert audit log behind `/alerts/history`, the analytics thread pool and the metrics.
 - Sessions aren't tied to user accounts yet (FIX_PLAN P3-2).
 
 ## Authentication
@@ -78,5 +81,4 @@ with a missing or placeholder value.
 
 See [FIX_PLAN.md](../FIX_PLAN.md). Read these before relying on any output:
 - The training data and the replay database have scrambled price and volume columns (Phase 1).
-- `spoofing_risk` uses a 0–100 scale, but consumers treat it as 0–1 (P2-1).
-- The C++ and Python engines compute some features differently (P2-5).
+- The C++ engine is slower than the Python engine end to end on Docker Desktop (P2-10).

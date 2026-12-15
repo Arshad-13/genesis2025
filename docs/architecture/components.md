@@ -6,24 +6,56 @@ The services other than the backend. For the backend, see [backend.md](backend.m
 
 ## C++ analytics engine — `cpp_engine/`
 
-A gRPC server on `0.0.0.0:50051` that implements `AnalyticsService.ProcessSnapshot` from
-[`proto/analytics.proto`](../../proto/analytics.proto).
+A gRPC server on `0.0.0.0:50051` that implements `AnalyticsService` from
+[`proto/analytics.proto`](../../proto/analytics.proto): `ProcessSnapshot` and `ReleaseSession`.
 
 | File | Contents |
 |---|---|
-| `src/server.cpp` | gRPC server bootstrap |
-| `src/analytics_engine.{h,cpp}` | Per-snapshot feature computation and anomaly rules |
+| `src/server.cpp` | gRPC server bootstrap; one `AnalyticsEngine` per `Snapshot.session_id` |
+| `src/analytics_engine.{h,cpp}` | `AnalyticsEngine` (core features, heuristic regime, core anomalies) and `SessionRegistry` |
 | `CMakeLists.txt` | Build; protoc generates `analytics.pb.*` and `analytics.grpc.pb.*` into `src/` at build time |
 
-**Outputs:** `mid_price`, `spread`, `best_bid` and `best_ask`, `q_bid` and `q_ask`, `ofi`, `obi`, `microprice`, `divergence`,
-`directional_prob`, `vpin`, `regime` and `regime_label`, `spoofing_risk`, `gap_count`, `gap_severity_score`, and anomalies of type
-`SPREAD_SHOCK`, `LARGE_ORDER`, `LIQUIDITY_GAP` and `HEAVY_IMBALANCE`.
+**State is per session.** The server keeps one engine per `session_id` (empty = a shared `default` state, for old
+clients). The backend uses a unique key per session engine (`<session_id>:<random>`) and calls `ReleaseSession` when the
+session ends. States idle for 15 minutes are evicted, and at most 1,024 are kept (least recently used goes first).
 
-**Differences from the Python engine** (FIX_PLAN P2-5 and P2-6):
-- It has no advanced detectors: layering, quote stuffing, momentum ignition, wash trading and iceberg orders.
-- It has no GARCH or volume volatility and no `liquidity_gaps` detail.
-- OFI and OBI use L1 only, and OFI is normalised by 1000.
-- OBI defaults to `20.0`.
+### Which engine computes what
+
+The C++ engine computes only the **core** features, with exactly the same formulas as
+`AnalyticsEngine._compute_core` in `backend/app/services/analytics/core.py`:
+
+| Core field | Definition (both engines) |
+|---|---|
+| `ofi` | Cont-style L1 order-flow imbalance vs the session's previous snapshot, `clip(ofi / 500, −1, 1)` |
+| `obi` | Level-weighted (bid − ask)/total over the top 5 levels, weights `exp(−0.5·i)`; `0.0` for an empty or invalid book |
+| `microprice`, `divergence`, `directional_prob` | `(q_bid·ask + q_ask·bid)/(q_bid + q_ask)`; microprice − mid; `100 / (1 + exp(−2·divergence/0.01))` |
+| `spread`, `best_bid`, `best_ask`, `q_bid`, `q_ask`, `mid_price` | L1 |
+| `gap_count`, `gap_severity_score` | Levels (each side, top 10) with volume < 50; score `Σ (10 − i)·2` |
+| `spoofing_risk` | **0–1**: `min(vol_volatility·0.5, 0.3) + min(events·0.05, 0.4) + size term (0.3 above 4× avg L1 volume, 0.15 above 2×)`, capped at 1 |
+| `volume_volatility` | std/mean of the last 20 L1 volumes (after 6 of them) |
+| `volatility`, `spread_z`, `spread_std`, `prev_avg_spread`, `avg_l1_vol`, `spoofing_*` | Intermediates the backend needs for the Python-only part; not sent to the UI |
+
+A spoofing *event* is a large L1 order (> 3× the L1-volume EWMA) that drops below 0.3× at an unchanged price; the event
+count decays by one every 10 snapshots.
+
+**Everything else is computed in Python for both engines**: the KMeans `regime`/`regime_label`, `regime_rule`, VPIN and trade
+metrics, `volatility_10s/60s/300s`, `garch_volatility`, the `liquidity_gaps` detail, every anomaly in the snapshot (with its detail
+fields), the advanced detectors and the `AlertManager`. With the C++ engine active, the backend sends the validated snapshot to C++
+and passes the C++ core to `AnalyticsEngine.enrich`, so the snapshot schema and values are the same whichever engine runs.
+The C++ engine still fills `regime`/`regime_label` (a heuristic) and the core anomalies (`LIQUIDITY_GAP`, `SPREAD_SHOCK`, `SPOOFING`,
+`HEAVY_IMBALANCE`, same type/severity rules as Python) for direct callers; the backend does not use them.
+
+**Parity:** `backend/tests/test_engine_parity.py` replays 463 snapshots (synthetic scenarios plus 200 real `l2_orderbook` rows) through
+the Python core and compares every core field with the C++ output recorded in `backend/tests/fixtures/cpp_core_parity.json`. With
+`CPP_PARITY_ADDR=host:port` it also runs against a live engine, checks session isolation and compares the full backend pipeline on both
+engines. Re-record the fixture with `backend/scripts/record_cpp_parity_fixture.py` whenever a core formula changes.
+
+Switching engines mid-session (`/engine/switch`, or the fallback after 5 failures) resumes from the other engine's state for that
+session, which missed the snapshots in between; OFI is off for one snapshot and the EWMA baselines re-converge.
+
+**Performance:** the C++ engine accelerates only the cheap core; the backend still runs the Python-only part. Measured with
+`POST /engine/benchmark` on Docker Desktop (Windows), a C++ call including the gRPC round trip was slower than the Python engine
+(speedup 0.28). See FIX_PLAN P2-10.
 
 **Build:** `docker compose build cpp-analytics` (from `backend/`). A local build needs gRPC and protobuf development packages; see the Dockerfile.
 

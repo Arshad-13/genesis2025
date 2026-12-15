@@ -10,7 +10,7 @@ backend/
 ├── app/
 │   ├── main.py              FastAPI app, lifespan, CORS+auth middleware, router registration
 │   ├── config.py            Env settings and filesystem paths (REPORTS_DIR, REPLAY_CSV_PATH, ML_DIR_CANDIDATES, …)
-│   ├── state.py             Process-wide singletons + RuntimeState (mode, active symbol, engine, C++ client)
+│   ├── state.py             Process-wide singletons + RuntimeState (mode, active symbol, engine mode, C++ client), alert audit log, analytics executor
 │   ├── api/                 One APIRouter per area; see docs/reference/api.md
 │   │   ├── auth.py            /auth/*: register, login (sets cookie), logout, me
 │   │   ├── websocket.py       /ws/{session_id}: creates session, starts its pipeline tasks
@@ -37,8 +37,8 @@ backend/
 │       ├── sessions.py        UserSession (state machine, queues, cursor) and SessionManager
 │       ├── connections.py     ConnectionManager: session_id → WebSocket
 │       ├── analytics/
-│       │   ├── core.py          Python AnalyticsEngine: features, regimes, anomaly detectors, AlertManager
-│       │   ├── processor.py     SnapshotProcessor: C++ first, Python fallback after max_failures
+│       │   ├── core.py          Python AnalyticsEngine (one per session): core + Python-only features, regimes, detectors, AlertManager, AlertAuditLog
+│       │   ├── processor.py     SnapshotProcessor (one per session): C++ core + Python enrich, or Python only; fallback after max_failures
 │       │   └── cpp_client.py    gRPC client for cpp-analytics
 │       ├── engine_control.py  Connect, smoke-test and install the C++ client
 │       ├── inference.py       DeepLOB per-session windows, prediction, saliency
@@ -79,9 +79,40 @@ Import order matters: `app.main` configures logging before importing `app.state`
 
 ## Analytics engines
 
-`SnapshotProcessor.process()` calls the C++ engine over gRPC. After `max_failures` (5) consecutive errors it switches to
-the Python `AnalyticsEngine` (`app/services/analytics/core.py`). You can also switch with `POST /engine/switch/{cpp|python}`.
-The Python engine is complete. The C++ engine computes a subset of fields, and some of them with different formulas (FIX_PLAN P2-5).
+**Analytics state is per session** (FIX_PLAN P2-3). The session's analytics worker creates its own `AnalyticsEngine` and
+`SnapshotProcessor` on the first snapshot (`get_session_processor` in `app/services/pipeline.py`, stored on `UserSession.analytics`)
+and releases them, including the session's C++ state (`ReleaseSession`), when the worker exits, i.e. when the session is deleted
+or goes inactive. Nothing analytics-related is shared between sessions except the C++ gRPC channel (`runtime.cpp_client`) and the
+alert audit log. In LIVE mode the dispatcher puts the same snapshot on every session's queue; each session's engine processes it
+once, with its own state, so OFI and update rates are per session (P2-4). This costs one engine run per session per live snapshot;
+computing once and fanning out would be cheaper, but per-session state keeps one code path for REPLAY and LIVE and keeps a session
+that joined late consistent with its own stream.
+
+To restart a session's analytics from fresh state (e.g. on a mode switch), call `pipeline.reset_session_analytics(session)`: it
+detaches the processor (`UserSession.detach_analytics()`), releases it in the background and bumps `session.analytics_generation`.
+The worker drops any result that was in flight across the bump, so nothing computed on the old state is published.
+
+`SnapshotProcessor.process()` reads `runtime.engine_mode` and `runtime.cpp_client` at call time:
+- **C++:** validate in Python → C++ core features with the session's C++ state → `AnalyticsEngine.enrich()` adds the Python-only
+  features and every anomaly. The output schema is identical to the Python path (see
+  [components.md](components.md#c-analytics-engine--cpp_engine) for which engine computes what).
+- **Python:** the session's `AnalyticsEngine` computes everything.
+
+After `max_failures` (5) consecutive C++ errors in a session, the processor sets `runtime.engine_mode = "python"` for the whole
+process; until then each failed snapshot falls back to Python (`engine: python_fallback`). `POST /engine/switch/{cpp|python}` switches
+explicitly.
+
+**Process-wide views** (read from shared state, not from an engine): `/alerts/history` and `/alerts/stats` read `state.alert_audit_log`,
+which every session's `AlertManager` appends to (entries carry `session_id`; `?session_id=` filters). `/anomalies/*`, `/trades/*`,
+`/features` and `/lab/correlations` read `state.data_buffer`, the last `MAX_BUFFER_SIZE` processed snapshots of all sessions.
+`/benchmark/latency` reads the latency metrics. `/engine/benchmark` runs on a throwaway engine and C++ key, so it never touches a
+session's state. Dedup and severity escalation are per session.
+
+**Off the event loop** (FIX_PLAN P4-2): the worker runs the processor and the DeepLOB prediction in `state.analytics_executor`
+(`ANALYTICS_WORKERS` threads) and awaits each snapshot before taking the next, so a session's snapshots stay in order while other
+sessions and the API keep running. `state.inference_lock` serialises DeepLOB calls (one shared model). Strategies and custom alerts
+run on the event loop, as before, because the API mutates them there. Each engine also trains its KMeans regime model in a background
+thread every 10 s once it has 50 snapshots.
 
 ## Paper trading
 

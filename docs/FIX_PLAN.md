@@ -75,26 +75,36 @@ predictions, replay analytics and strategy P&L are not meaningful.
 
 ## Phase 2 — Analytics correctness
 
-- [ ] **P2-1 `spoofing_risk` scale mismatch.** It's produced on a 0–100 scale (`backend/app/services/analytics/core.py:1198`), but consumers assume 0–1:
+- [x] ~~**P2-1 `spoofing_risk` scale mismatch.** It's produced on a 0–100 scale (`backend/app/services/analytics/core.py:1198`), but consumers assume 0–1:~~
   `spoof_threshold: 0.6` (`backend/app/services/strategy.py:31`, used at `:235`), the regime rule in `core.py:1324`,
   and the UI multiplying by 100 again (`frontend/src/pages/SurveillanceDashboard.jsx:255`).
   - Fix: choose one scale (0–1 recommended), convert at the producer, and update every consumer plus the C++ engine.
-- [ ] **P2-2 Two conflicting regime labels.** `core.py:1067` sets `regime_label` from the KMeans regime id, then
+  - ✅ **Done 2026-12-15:** both producers (`AnalyticsEngine._compute_core`, `analytics_engine.cpp`) emit 0–1 (component weights ÷ 100, cap 1.0). The strategy threshold (0.6), `regime_rule` and `SurveillanceDashboard` were already 0–1; `SpoofingRiskChart.jsx` (which assumed 0–100) now scales ×100 for its % axis, and the alert-rule metric label says "0-1". No saved custom rules on `spoofing_risk` existed in the DB (checked read-only), so none needed migrating. Tests: `test_spoofing_regime.py`.
+- [x] ~~**P2-2 Two conflicting regime labels.** `core.py:1067` sets `regime_label` from the KMeans regime id, then~~
   `core.py:1313-1337` overwrites it with a rule-based label that can disagree with the int `regime`.
   - Fix: keep both under different names (for example `regime_cluster` and `regime_label`), or drop one.
-- [ ] **P2-3 One analytics engine is shared by all sessions.** `app/state.py` creates a single `AnalyticsEngine` and a single
+  - ✅ **Done 2026-12-15:** `regime` + `regime_label` are always the KMeans cluster and its name; the rule-based label is the new field `regime_rule` (`Calm`/`Stressed`/`Trending`/`Manipulated`). The backend reports the Python KMeans regime for both engines; C++'s own heuristic `regime`/`regime_label` stay consistent with each other but are only seen by direct callers. Documented in `docs/reference/api.md`.
+- [x] ~~**P2-3 One analytics engine is shared by all sessions.** `app/state.py` creates a single `AnalyticsEngine` and a single~~
   C++ client. Stateful features (OFI deltas, VPIN buckets, rolling windows, spoofing history) mix data from every session.
   - Fix: keep engine state per session (one `AnalyticsEngine` per `UserSession`, or a session-id parameter in the C++ RPC).
-- [ ] **P2-4 LIVE mode feeds the same snapshot through the engine once per session.** OFI comes out ≈ 0 and the quote-stuffing rate is inflated.
+  - ✅ **Done 2026-12-15:** each session's worker lazily creates its own `AnalyticsEngine` + `SnapshotProcessor` (`UserSession.analytics`) and releases them when it exits. The C++ server keeps one engine per `Snapshot.session_id` (new proto field; key `<session_id>:<random>`), freed by the new `ReleaseSession` RPC, with 15-min idle eviction and a 1,024 cap. `/alerts/history` and `/alerts/stats` now read a process-wide `AlertAuditLog` (entries carry `session_id`, `?session_id=` filter); `/anomalies/*`, `/trades/*` stay process-wide via `data_buffer`; `/engine/benchmark` uses throwaway state. Tests: `test_session_analytics.py`; smoke-tested with two live WebSocket sessions on the C++ engine (identical OFI series on identical rows).
+- [x] ~~**P2-4 LIVE mode feeds the same snapshot through the engine once per session.** OFI comes out ≈ 0 and the quote-stuffing rate is inflated.~~
   Fix: compute analytics once per live snapshot and fan out the result. P2-3 also solves this.
-- [ ] **P2-5 The C++ engine is missing features the Python engine has.** It has no advanced anomalies (`detect_advanced_anomalies` is only called from tests),
+  - ✅ **Done 2026-12-15:** solved by per-session state (P2-3): each session's engine sees each live snapshot once. Chosen over compute-once-and-fan-out to keep one code path for REPLAY and LIVE; the cost is one engine run per session per live snapshot (see `docs/architecture/backend.md`). The engine now copies its input, so the one dict shared by every session is no longer mutated. Test: `test_live_fan_out_each_session_sees_snapshot_once`. Not tested against the real Binance feed.
+- [x] ~~**P2-5 The C++ engine is missing features the Python engine has.** It has no advanced anomalies (`detect_advanced_anomalies` is only called from tests),~~
   no volatility/GARCH output and no `liquidity_gaps` detail. Its OFI/OBI formulas also differ: it uses L1 only and divides by 1000 instead of 500
   (`cpp_engine/src/analytics_engine.cpp:69`). Switching engines therefore changes the numbers.
   - Fix: implement the missing features, or document which fields come only from Python and fill them on the Python side. Add a parity test that runs the same snapshots through both engines.
-- [ ] **P2-6 C++ OBI defaults to `20.0`** (`analytics_engine.cpp:28`) when the book is empty. It should be `0.0`.
+  - ✅ **Done 2026-12-15:** the Python engine is split into `_compute_core` (shared definitions, `CORE_FIELDS`) and `_compute_extended`. C++ now implements the same core (Cont OFI /500, 5-level weighted OBI, 20-mid volatility, the L1-cancellation spoofing rule; it used to count any large L1 order as an event) and returns the intermediates the Python side needs. With C++ active the backend calls `AnalyticsEngine.enrich(prepared, cpp_core)`, so regime, VPIN, GARCH/realised volatility, `liquidity_gaps`, every anomaly and the AlertManager come from Python for both engines and the schema is identical. Which engine computes what: `docs/architecture/components.md`. Parity: `test_engine_parity.py` checks 463 snapshots (synthetic + 200 real rows) against recorded C++ output (`tests/fixtures/cpp_core_parity.json`), and against a live engine when `CPP_PARITY_ADDR` is set (run and passing on 2026-12-15). Python also gained `SPREAD_SHOCK` (C++ had it); C++ dropped `LARGE_ORDER`.
+- [x] ~~**P2-6 C++ OBI defaults to `20.0`** (`analytics_engine.cpp:28`) when the book is empty. It should be `0.0`.~~
+  - ✅ **Done 2026-12-15:** defaults to `0.0`; invalid or crossed books now return the defaults without touching state. Checked live by `test_cpp_defaults_on_empty_book_recorded`.
 - [x] ~~**P2-7 AlertManager deduplication almost never fires.** Dedup keys include changing numbers, and severity casing is inconsistent (`'MEDIUM'` vs `'medium'`)~~
   (`core.py:326` onward). Fix: build the key from type and level only, and normalise severity.
   - ✅ **Done 2026-12-15:** the dedup key is now `type|severity` (plus `side` when the alert has one, e.g. BID vs ASK spoofing); the message and numeric details are no longer part of it. Severity is always lowercase (`low|medium|high|critical`): the trade-anomaly producers were fixed and `AlertManager` normalises anything else (`normalize_severity`). The frontend already compared lowercase strings. `get_alert_history(0)` now returns `[]` instead of everything. Tests: `backend/tests/test_alert_dedup.py`.
+- [x] ~~**P2-8 Strategies received the raw snapshot, not the processed one.** `pipeline.py` passed the raw snapshot to `process_signal`, so on the C++ path the strategies saw no `ofi`, `vpin` or `spoofing_risk` (the Python engine only "worked" because it mutated its input).~~
+  - ✅ **Done 2026-12-15:** the worker passes the processed snapshot (found while doing P2-3).
+- [ ] **P2-9 AlertManager escalation never resets.** `alert_counts` only grows, so after 3 `SPOOFING` (or 5 `HEAVY_IMBALANCE`) alerts in a session's lifetime, every later one is escalated. Fix: count occurrences within a time window.
+- [ ] **P2-10 The C++ engine does not make the backend faster.** It computes only the cheap core; the Python-only part (KMeans, detectors, GARCH) still runs per snapshot. `POST /engine/benchmark` measured C++ (gRPC round trip) at 0.28× the Python engine's speed on Docker Desktop/Windows. Fix: measure in the Linux deployment; then either move more of the Python-only part to C++ or drop the C++ path.
 
 ---
 
@@ -121,8 +131,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
   (`backend/app/services/connections.py:23-32`), and several pages share a session id. When the old page's late `disconnect` arrives,
   it deletes the new socket and resets the model's 100-snapshot buffer.
   - Fix: `disconnect` should remove only the exact socket object that's closing. Clean up inference state only when the session ends, not on every socket close.
-- [ ] **P4-2 Blocking work runs on the event loop.** The synchronous gRPC call, the torch forward and backward pass, and sklearn KMeans run inside async
+- [x] ~~**P4-2 Blocking work runs on the event loop.** The synchronous gRPC call, the torch forward and backward pass, and sklearn KMeans run inside async~~
   tasks, so one slow session stalls all of them. Fix: `await asyncio.to_thread(...)` or a bounded executor.
+  - ✅ **Done 2026-12-15:** the worker runs the processor (gRPC, Python analytics, KMeans predict) and the DeepLOB prediction in `state.analytics_executor` (`ANALYTICS_WORKERS` threads, default 4) and awaits each snapshot before the next, so per-session order is kept. `state.inference_lock` serialises DeepLOB calls (shared model and parameter grads); each session's engine has its own lock. Strategies and custom alerts stay on the loop. Test: `test_worker_runs_off_loop_in_order_and_releases` (event loop keeps ticking during a blocking process call). `inference.py` is unchanged.
 - [ ] **P4-3 Switching REPLAY→LIVE leaves replay loops running.** A session can then receive 2023 replay prices mixed with live ones.
   Fix: on a mode change, stop or restart each session's feeder task.
 - [ ] **P4-4 Saved alert rules are lost on restart.** `AlertSystem.load_rules_for_session` (`backend/app/services/alerts.py:17`)
@@ -138,6 +149,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
 - [ ] **P4-9 `/health` ignores the database.** `backend/app/api/monitoring.py:33-40` computes `db_healthy` but never uses it,
   so the endpoint reports `healthy` when the database is down. It also only checks the asyncpg pool when the SQLAlchemy engine exists.
   Fix: include the DB status in `is_healthy` and `issues`, and return HTTP 503 when the service is degraded so load balancers react.
+- [ ] **P4-10 `live_data_dispatcher` puts raw live snapshots into `data_buffer`.** `pipeline.py` appends each raw LIVE snapshot to the
+  process-wide buffer, next to the processed copies every session's worker appends, so `/features`, `/anomalies` and `/lab` mix raw and
+  processed entries (and see each live tick N+1 times). Fix: drop the raw append, or keep a separate buffer for raw ticks.
 
 ---
 
