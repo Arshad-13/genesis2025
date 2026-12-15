@@ -201,3 +201,51 @@ def test_worker_runs_off_loop_in_order_and_releases(monkeypatch):
     assert all(name.startswith("analytics") for name in threads)  # ran in the executor
     assert ticks > len(snaps) * 3                                 # the loop kept running meanwhile
     assert session.analytics is None                              # released on exit
+
+
+def test_reset_drops_in_flight_result_and_starts_fresh(monkeypatch):
+    """reset_session_analytics (mode switch): a snapshot in flight is not published and the
+    next snapshot runs on a new engine."""
+    from app.services import pipeline
+
+    monkeypatch.setattr(pipeline, "inference_engine", _NoModel())
+    session = UserSession("reset-test")
+    started, release_gate = threading.Event(), threading.Event()
+    seen_processors = []
+    original = SnapshotProcessor.process
+
+    def gated_process(self, snapshot):
+        seen_processors.append(self)
+        if snapshot.get("seq") == 0:
+            started.set()
+            release_gate.wait(5)  # hold the first snapshot in flight
+        return original(self, snapshot)
+
+    monkeypatch.setattr(SnapshotProcessor, "process", gated_process)
+    snaps = _stream(9, 3)
+    for i, s in enumerate(snaps):
+        s["seq"] = i
+
+    async def main():
+        worker = asyncio.create_task(pipeline.session_analytics_worker_async(session))
+        session.raw_snapshot_queue.put(snaps[0])
+        await asyncio.to_thread(started.wait, 5)
+        old = session.analytics
+        pipeline.reset_session_analytics(session)      # mode switch while seq 0 is in flight
+        assert session.analytics is None
+        release_gate.set()
+        session.raw_snapshot_queue.put(snaps[1])
+        session.raw_snapshot_queue.put(snaps[2])
+        deadline = time.time() + 10
+        while session.processed_snapshot_queue.qsize() < 2 and time.time() < deadline:
+            await asyncio.sleep(0.01)
+        session.shutdown()
+        await asyncio.wait_for(worker, 5)
+        return old
+
+    old = asyncio.run(main())
+    out = [session.processed_snapshot_queue.get_nowait()[0]["seq"] for _ in range(session.processed_snapshot_queue.qsize())]
+    assert out == [1, 2]                         # the in-flight seq 0 was dropped
+    assert seen_processors[0] is old
+    assert all(p is not old for p in seen_processors[1:])  # fresh engine after the reset
+    assert session.analytics_generation >= 2     # reset + release on worker exit

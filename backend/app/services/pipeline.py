@@ -80,10 +80,26 @@ def _analyze_snapshot(processor: SnapshotProcessor, session_id: str, snapshot: d
 
 
 def release_session_analytics(session: UserSession):
-    """Free a session's analytics state (Python engine and its C++ state)."""
-    processor, session.analytics = session.analytics, None
+    """Free a session's analytics state (Python engine and its C++ state). Blocking (gRPC)."""
+    processor = session.detach_analytics()
     if processor is not None:
         processor.release()
+
+
+def reset_session_analytics(session: UserSession) -> None:
+    """Start the session's analytics from fresh state; safe to call from the event loop.
+
+    Use on a mode switch or teardown. The next snapshot creates a new engine; any snapshot
+    already in flight is dropped by the worker (generation check). The old C++ state is
+    released in the background; if an in-flight call re-creates it, the C++ server evicts it
+    after 15 idle minutes.
+    """
+    processor = session.detach_analytics()
+    if processor is not None:
+        try:
+            analytics_executor.submit(processor.release)
+        except RuntimeError:  # executor shut down
+            pass
 
 
 async def session_analytics_worker_async(session: UserSession):
@@ -97,7 +113,6 @@ async def session_analytics_worker_async(session: UserSession):
     """
     logger.info(f"Async analytics worker started for session {session.session_id}")
     loop = asyncio.get_running_loop()
-    processor = get_session_processor(session)
 
     try:
         while session.is_active():
@@ -112,9 +127,14 @@ async def session_analytics_worker_async(session: UserSession):
                 if snapshot is None:
                     continue
 
+                # Looked up per snapshot so reset_session_analytics takes effect immediately
+                processor = get_session_processor(session)
+                generation = session.analytics_generation
                 processed, processing_time, used_engine, prediction = await loop.run_in_executor(
                     analytics_executor, _analyze_snapshot, processor, session.session_id, snapshot
                 )
+                if generation != session.analytics_generation or not session.is_active():
+                    continue  # analytics were reset (e.g. mode switch) while this snapshot was in flight
                 processed["engine"] = used_engine
 
                 # === MODEL PREDICTION ===
