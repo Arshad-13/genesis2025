@@ -14,6 +14,7 @@ and at the end, for the served fold s (best validation macro-F1 unless --serve-f
 Usage (from ml/src):
   python train.py                      # full protocol, all 5 folds
   python train.py --folds 5            # one fold
+  python train.py --folds 5 --resume   # continue a killed run from resume_state_fold5.pt
   python train.py --benchmark 60       # time 60 train + 60 val batches of fold 5, extrapolate, exit
 """
 import argparse
@@ -206,8 +207,23 @@ def train_fold(args, device, features, labels, ends, ts, k, tr, va, metrics):
 
     best_val_loss, trigger, best = float('inf'), 0, None
     history = []
+    start_epoch, prior_minutes = 1, 0.0
+    # Full training state after every epoch, so a killed run continues exactly where it stopped (--resume).
+    resume_path = os.path.join(CHECKPOINT_DIR, f"resume_state_fold{k}.pt")
+    if args.resume and os.path.exists(resume_path):
+        st = torch.load(resume_path, map_location=device, weights_only=False)
+        model.load_state_dict(st["model"])
+        optimizer.load_state_dict(st["optimizer"])
+        gen.set_state(st["generator"])
+        torch.set_rng_state(st["torch_rng"])
+        best_val_loss, trigger, best, history = st["best_val_loss"], st["trigger"], st["best"], st["history"]
+        start_epoch, prior_minutes = st["epoch"] + 1, st["minutes"]
+        log(f"Resumed fold {k} after epoch {st['epoch']} (best epoch so far {best['epoch']})")
+    stopped_early = bool(history) and trigger >= args.patience
     t_fold = time.perf_counter()
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(start_epoch, args.epochs + 1):
+        if stopped_early:
+            break
         t0 = time.perf_counter()
         tr_loss, ytr, ptr, _ = run_epoch(model, feats, ends[tr], labels, criterion, device,
                                          args.batch_size, optimizer, generator=gen, max_batches=args.max_batches)
@@ -228,9 +244,15 @@ def train_fold(args, device, features, labels, ends, ts, k, tr, va, metrics):
             best = {"epoch": epoch, "val_loss": round(va_loss, 5), **va_m}
         else:
             trigger += 1
-            if trigger >= args.patience:
-                log(f"Early stopping at epoch {epoch}")
-                break
+            stopped_early = trigger >= args.patience
+        torch.save({"epoch": epoch, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                    "generator": gen.get_state(), "torch_rng": torch.get_rng_state(),
+                    "best_val_loss": best_val_loss, "trigger": trigger, "best": best, "history": history,
+                    "minutes": prior_minutes + (time.perf_counter() - t_fold) / 60}, resume_path + ".tmp")
+        os.replace(resume_path + ".tmp", resume_path)
+        if stopped_early:
+            log(f"Early stopping at epoch {epoch}")
+            break
 
     yva_full = labels[ends[va]]
     metrics["folds"][str(k)] = {
@@ -245,12 +267,15 @@ def train_fold(args, device, features, labels, ends, ts, k, tr, va, metrics):
         "best_epoch": best["epoch"],
         "val": best,
         "history": history,
-        "train_minutes": round((time.perf_counter() - t_fold) / 60, 1),
+        "train_minutes": round(prior_minutes + (time.perf_counter() - t_fold) / 60, 1),
         "max_batches": args.max_batches,
     }
     write_json(METRICS_PATH, metrics)
+    if os.path.exists(resume_path):
+        os.remove(resume_path)
     log(f"Fold {k} done: best epoch {best['epoch']}, val acc {best['accuracy']:.2%}, macro-F1 {best['macro_f1']:.4f}")
-    print(classification_report(yva, pva, labels=[0, 1, 2], target_names=CLASS_NAMES, zero_division=0))
+    cm = np.array(best["confusion_matrix"])
+    print(f"Best-epoch confusion matrix (rows true Down/Neutral/Up, cols predicted):\n{cm}")
 
 
 def main():
@@ -265,6 +290,8 @@ def main():
                    help="torch CPU threads (default: torch's choice; 12 was fastest on a 24-core CPU)")
     p.add_argument("--max-batches", type=int, default=None, help="cap batches per pass (smoke tests only)")
     p.add_argument("--nrows", type=int, default=None, help="read only the first N rows (smoke tests only)")
+    p.add_argument("--resume", action="store_true",
+                   help="continue a fold from resume_state_fold{k}.pt (written after every epoch)")
     p.add_argument("--serve-fold", type=int, default=None, help="force the served fold instead of best macro-F1")
     p.add_argument("--benchmark", type=int, default=None, metavar="N",
                    help="time N train and N val batches of fold 5, print the extrapolation and exit")
