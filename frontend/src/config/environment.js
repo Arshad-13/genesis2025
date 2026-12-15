@@ -64,3 +64,7 @@ class ConfigValidator {
 const config = new ConfigValidator();
 
 export default config;
+
+// The resolved backend URLs. Import these instead of reading import.meta.env in components (FIX_PLAN P7-2).
+export const BACKEND_HTTP = config.get('BACKEND_HTTP');
+export const BACKEND_WS = config.get('BACKEND_WS'); // base, e.g. ws://localhost:8000/ws; append /<session_id>

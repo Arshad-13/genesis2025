@@ -90,9 +90,10 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 | Variable | Default | Notes |
 |---|---|---|
 | `VITE_BACKEND_HTTP` | `http://localhost:8000` | REST base URL |
-| `VITE_BACKEND_WS` | derived from `VITE_BACKEND_HTTP` | WebSocket base URL |
+| `VITE_BACKEND_WS` | `VITE_BACKEND_HTTP` with `http`→`ws`, plus `/ws` | WebSocket base URL; pages append `/<session_id>` |
 
-Put them in `frontend/.env.local`. They're baked into the bundle when `npm run build` runs.
+Put them in `frontend/.env.local`. They're baked into the bundle when `npm run build` runs. Code reads them only through
+`frontend/src/config/environment.js` (`import { BACKEND_HTTP, BACKEND_WS } from '../config/environment'`), never `import.meta.env` directly.
 
 ## ML scripts
 

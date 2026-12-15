@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ShieldAlert, AlertOctagon, Settings, Trash, RefreshCw, BarChart2 } from 'lucide-react';
 import DashboardLayout from '../layout/DashboardLayout';
 import { useAuth } from '../contexts/useAuth';
+import { BACKEND_HTTP, BACKEND_WS } from '../config/environment';
 
 const ORBITRON = "'Orbitron', monospace";
 const ACCENT = "#00ff7f";
@@ -10,7 +11,6 @@ const AMBER = "#f59e0b";
 const GLASS_BG = "rgba(0, 10, 0, 0.75)";
 const BORDER = "1px solid rgba(0, 255, 127, 0.2)";
 
-const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
 
 const METRICS_OPTIONS = [
   { value: 'vpin', label: 'VPIN (Toxic Flow)' },
@@ -65,7 +65,7 @@ export default function SurveillanceDashboard() {
     const maxReconnectAttempts = 10;
 
     const connect = () => {
-      const wsUrl = BACKEND_HTTP.replace(/^http/, "ws") + `/ws/${sessionId}`;
+      const wsUrl = `${BACKEND_WS}/${sessionId}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 

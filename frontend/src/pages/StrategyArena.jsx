@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Play, Square, Sliders, Shield, RefreshCw, BarChart2, Activity, Save, Upload } from 'lucide-react';
 import DashboardLayout from '../layout/DashboardLayout';
 import { useAuth } from '../contexts/useAuth';
+import { BACKEND_HTTP, BACKEND_WS } from '../config/environment';
 
 const ORBITRON = "'Orbitron', monospace";
 const ACCENT = "#00ff7f";
@@ -11,7 +12,6 @@ const YELLOW = "#eab308";
 const GLASS_BG = "rgba(0, 10, 0, 0.75)";
 const BORDER = "1px solid rgba(0, 255, 127, 0.2)";
 
-const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
 
 const StrategyCard = ({ name, keyName, stats, config, onConfigChange, onToggle }) => {
   const pnl = stats?.total || 0;
@@ -154,7 +154,7 @@ export default function StrategyArena() {
     const maxReconnectAttempts = 10;
 
     const connect = () => {
-      const wsUrl = BACKEND_HTTP.replace(/^http/, "ws") + `/ws/${sessionId}`;
+      const wsUrl = `${BACKEND_WS}/${sessionId}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 

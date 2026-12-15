@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Download, SkipBack, FastForward, Pause, Settings, Clock, FileText, FileJson, Play } from 'lucide-react';
 import { useAuth } from "../contexts/useAuth";
+import { BACKEND_HTTP } from '../config/environment';
 
 export default function ControlsBar({
   onPlay,
@@ -30,7 +31,6 @@ export default function ControlsBar({
 
   useEffect(() => {
     if (currentMode === "REPLAY" && sessionId) {
-      const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
       fetch(`${BACKEND_HTTP}/replay/${sessionId}/metadata`, { credentials: 'include' })
         .then(r => r.json())
         .then(d => {
@@ -47,7 +47,6 @@ export default function ControlsBar({
     const targetMs = startMs + (val / 100) * (endMs - startMs);
     const targetIso = new Date(targetMs).toISOString();
 
-    const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
     fetch(`${BACKEND_HTTP}/replay/${sessionId}/seek`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

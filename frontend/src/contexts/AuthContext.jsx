@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { AuthContext } from './useAuth';
+import { BACKEND_HTTP } from '../config/environment';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sessionId, setSessionId] = useState(null);
 
-  const API_URL = import.meta.env.VITE_BACKEND_HTTP || 'http://localhost:8000';
+  const API_URL = BACKEND_HTTP;
 
   const generateSessionId = () => {
     return `session_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;

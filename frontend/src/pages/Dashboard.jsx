@@ -6,10 +6,8 @@ import { useAuth } from "../contexts/useAuth";
 import logger from "../utils/logger";
 // import DataExport from "../components/DataExport";
 import "../styles/dashboard.css";
+import { BACKEND_HTTP, BACKEND_WS } from '../config/environment';
 
-const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
-const BACKEND_WS =
-  import.meta.env.VITE_BACKEND_WS || `${BACKEND_HTTP.replace(/^http/, "ws")}/ws`;
 const MAX_BUFFER = 1000; // Increased from 100 to 1000 for LIVE mode
 
 const SYMBOLS = [
@@ -129,7 +127,7 @@ export default function Dashboard() {
 
     const connect = () => {
       // Connect to session-specific WebSocket
-      const wsUrl = `${BACKEND_HTTP.replace(/^http/, "ws")}/ws/${sessionId}`;
+      const wsUrl = `${BACKEND_WS}/${sessionId}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 

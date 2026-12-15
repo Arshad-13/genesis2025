@@ -6,6 +6,7 @@ import {
 import DashboardLayout from '../layout/DashboardLayout';
 import { TradingViewChart } from '../components/TradingViewChart';
 import { useAuth } from '../contexts/useAuth';
+import { BACKEND_HTTP, BACKEND_WS } from '../config/environment';
 
 // --- STYLES CONSTANTS ---
 const ORBITRON = "'Orbitron', monospace";
@@ -123,8 +124,6 @@ const MarketPredict = () => {
 
     // WEBSOCKET LOGIC
     useEffect(() => {
-        const BACKEND_WS = (import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000").replace(/^http/, "ws") + "/ws";
-        const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
         let isMounted = true;
         let interval = null;
         // Data mode is per session. This page opens its own session, so start it in the mode
@@ -227,7 +226,6 @@ const MarketPredict = () => {
 
     // ACTIONS
     const toggleEngine = async () => {
-        const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
         const action = status.active ? 'stop' : 'start';
         const url = `${BACKEND_HTTP}/strategy/${sessionIdRef.current}/${action}`;
         try {
@@ -239,7 +237,6 @@ const MarketPredict = () => {
         }
     };
     const reset = async () => {
-        const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
         try {
             await fetch(`${BACKEND_HTTP}/strategy/${sessionIdRef.current}/reset`, { method: 'POST', credentials: 'include' });
             setStats({ realized: 0, unrealized: 0, total: 0, position: 0 });

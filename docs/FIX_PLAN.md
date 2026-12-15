@@ -236,8 +236,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
 
 - [x] ~~**P7-1 Frontend bundle is 5.4 MB in one chunk.** Fix: lazy-load pages (`React.lazy`), and split `plotly` and `lightweight-charts` into separate chunks.~~
   - ✅ **Done 2026-12-15:** protected pages are `React.lazy` routes; Plotly, lightweight-charts and React are separate vendor chunks (the CJS interop helper is pinned to the React chunk so the entry doesn't pull Plotly in). Initial load is now ~280 KB (entry 49 KB + React 228 KB) instead of 5.46 MB; Plotly (4.86 MB) loads only with a charting page. Not yet checked in a browser.
-- [ ] **P7-2 Backend URLs are duplicated in 7 places.** `import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000"` is repeated in
+- [x] ~~**P7-2 Backend URLs are duplicated in 7 places.** `import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000"` is repeated in~~
   `pages/*` and `components/ControlsBar.jsx`, while `src/config/environment.js` exists but is never imported. Fix: use the config module everywhere.
+  - ✅ **Done 2026-12-16:** `frontend/src/config/environment.js` (which existed but nothing imported) now exports `BACKEND_HTTP` and `BACKEND_WS`; all 15 inline copies import them. Dashboard, StrategyArena, SurveillanceDashboard and MicrostructureLab built their WebSocket URL from the HTTP URL, ignoring `VITE_BACKEND_WS`; every page now uses `BACKEND_WS`. Build and lint verified; not yet checked in a browser.
 - [x] ~~**P7-3 Pin Python dependencies.** `backend/requirements.txt` is unpinned. Docker installs FastAPI 0.168 while the local venv has 0.128,~~
   and newer FastAPI changes `app.routes` (included routers are lazy). Fix: pin the versions, using `requirements.freeze.txt` as a starting point.
   - ✅ **Done 2026-12-15:** runtime deps pinned in `backend/requirements.txt` to the versions the suite was verified with; test tools moved to `requirements-dev.txt`; torch pinned (2.9.1) in the Dockerfile; ingestor pinned. Unused `passlib` and `alembic` dropped; stale `requirements.freeze.txt` removed. Verified: 110 passed / 2 skipped inside the Python 3.11 Docker image with the pinned stack.
@@ -247,8 +248,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
 - [x] ~~**P7-5 The CSV replay dataset isn't in the Docker image.** The MarketPredict page uses `REPLAY_CSV_PATH` (default `data/l2_clean.csv`),~~
   which doesn't exist inside the container. Fix: mount `../data` into the backend service in `docker-compose.yml` and set `REPLAY_CSV_PATH`.
   - ✅ **Done 2026-12-15:** compose mounts `../data` read-only at `/data` in the backend service and sets `REPLAY_CSV_PATH=/data/l2_clean.csv`. Verified with `docker compose run --no-deps backend`: the path exists and has the corrected header.
-- [ ] **P7-6 `backend/.env.example` is out of date.** It repeats the C++ block and lists `PROCESSED_QUEUE_SIZE`, which nothing reads.
+- [x] ~~**P7-6 `backend/.env.example` is out of date.** It repeats the C++ block and lists `PROCESSED_QUEUE_SIZE`, which nothing reads.~~
   It also leaves out `REPLAY_CSV_PATH`, `REPORTS_DIR`, `MARKET_INGESTOR_*` and `S3_*`. Fix: keep it in sync with `docs/reference/configuration.md`.
+  - ✅ **Done 2026-12-16:** `backend/.env.example` rewritten to match the code and `docs/reference/configuration.md`: duplicate C++ block and unused `PROCESSED_QUEUE_SIZE` removed; `MARKET_INGESTOR_*`, session limits, paths, `ANALYTICS_WORKERS` and `S3_*`/`AWS_*` added (optional ones commented out at their defaults). Checked by diffing it against every `os.getenv` in `backend/app`.
 - [x] ~~**P7-7 No CI.** Add a workflow that runs `pytest`, `ruff`, the frontend build and the Docker builds on every PR.~~
   - ✅ **Done 2026-12-15:** `.github/workflows/ci.yml`: backend tests (Python 3.11), ingestor tests, frontend build (+ lint, non-blocking until P7-10) and `docker compose build`, on pushes to `main` and all PRs.
 - [x] ~~**P7-9 Unused modules.** `backend/app/models/report.py` (`TradingReport`, which has its own `declarative_base`, so its table is~~

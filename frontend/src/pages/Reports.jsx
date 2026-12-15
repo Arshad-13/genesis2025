@@ -4,6 +4,7 @@ import {
   FileText, Clock, Target, DollarSign, Activity
 } from 'lucide-react';
 import DashboardLayout from '../layout/DashboardLayout';
+import { BACKEND_HTTP } from '../config/environment';
 
 // --- STYLES CONSTANTS ---
 const ORBITRON = "'Orbitron', monospace";
@@ -189,7 +190,6 @@ const Reports = () => {
   useEffect(() => {
     const fetchReports = async () => {
       try {
-        const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
         const response = await fetch(`${BACKEND_HTTP}/reports`, { credentials: 'include' });
         const data = await response.json();
         
@@ -258,7 +258,6 @@ const Reports = () => {
 
   const handleDownload = async (report) => {
     try {
-      const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
       const response = await fetch(`${BACKEND_HTTP}${report.downloadUrl}`, { credentials: 'include' });
       if (response.ok) {
         const blob = await response.blob();
