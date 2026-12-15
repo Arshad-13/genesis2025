@@ -115,12 +115,12 @@ Source: `backend/app/api/alerts.py`
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/alerts/history` | Get alert audit log with optional limit |
+| GET | `/alerts/history` | Get the process-wide engine alert audit log (all sessions; filter with ?session_id=), newest last |
 | GET | `/alerts/history/{session_id}` | Return a session's triggered custom-alert history |
 | POST | `/alerts/rules` | Create a custom threshold rule on one of the caller's sessions (body: session_id, metric_name, operator, threshold_value) |
 | DELETE | `/alerts/rules/{session_id}` | Delete all custom alert rules for a session |
 | GET | `/alerts/rules/{session_id}` | List a session's custom alert rules |
-| GET | `/alerts/stats` | Get alert statistics and counts |
+| GET | `/alerts/stats` | Get alert statistics and counts across all sessions |
 
 ## Trades
 
@@ -150,7 +150,7 @@ Source: `backend/app/api/monitoring.py`
 | GET | `/benchmark/latency` | Compare Python vs C++ engine performance |
 | GET | `/db/health` | Check database connection pool health |
 | GET | `/db/pool` | Get detailed database connection pool statistics |
-| POST | `/engine/benchmark` | Run comprehensive benchmark comparing both engines |
+| POST | `/engine/benchmark` | Run comprehensive benchmark comparing both engines (on throwaway engine state) |
 | GET | `/engine/status` | Get current analytics engine status and configuration |
 | POST | `/engine/switch/{target_engine}` | Manually switch between C++ and Python engines |
 | GET | `/health` | Health check for load balancers and monitoring: 200 when healthy, 503 when degraded *(public)* |
@@ -205,13 +205,17 @@ A processed snapshot has these fields:
 | Group | Fields |
 |---|---|
 | Book | `timestamp`, `bids` and `asks` (`[[price, volume], ...]`, 10 levels), `best_bid`, `best_ask`, `q_bid`, `q_ask`, `mid_price`, `spread` |
-| Microstructure | `ofi`, `obi`, `microprice`, `divergence`, `directional_prob`, `vpin`, `garch_volatility`, `volume_volatility` |
+| Microstructure | `ofi` (−1..1), `obi` (−1..1), `microprice`, `divergence`, `directional_prob` (percent), `vpin`, `volatility_10s`, `volatility_60s`, `volatility_300s`, `garch_volatility`, `volume_volatility` |
 | Trades | `trade_side`, `trade_classified`, `effective_spread`, `realized_spread` |
-| Regime | `regime` (KMeans cluster id), `regime_label` (rule-based; can disagree with `regime`, see FIX_PLAN P2-2) |
-| Detection | `spoofing_risk` (**0–100 scale**, see FIX_PLAN P2-1), `anomalies` (list of `{type, severity, message, ...}`), `liquidity_gaps`, `gap_count`, `gap_severity_score` |
+| Regime | `regime` (KMeans cluster rank 0–3) and `regime_label`, its name (`Calm`, `Stressed`, `Execution Hot`, `Manipulation Suspected`); they always agree. `regime_rule`: a separate rule-based label (`Manipulated` if `spoofing_risk` > 0.6, else `Stressed` if spread z > 2 or `volatility_10s` > 2.5, else `Trending` if `vpin` > 0.5 or \|`ofi`\| > 0.4, else `Calm`) |
+| Detection | `spoofing_risk` (**0–1**), `anomalies` (list of `{type, severity, message, ...}`; `severity` is always lowercase `low`/`medium`/`high`/`critical`), `liquidity_gaps`, `gap_count`, `gap_severity_score` |
 | Pipeline | `engine` (`cpp` or `python`), `prediction` (DeepLOB output once 100 snapshots are buffered), `strategy` (portfolio state while a strategy runs), `custom_alerts` |
 
 Fields set in `backend/app/services/analytics/core.py` (Python engine), `backend/app/services/analytics/processor.py` and
 `backend/app/services/pipeline.py`. When a snapshot fails validation, the engine returns only `timestamp`, `bids`, `asks` and `anomalies`.
 
-The C++ engine fills fewer fields than the Python engine (FIX_PLAN P2-5). Code that reads optional fields must handle them being absent.
+The fields are the same whichever engine runs: with the C++ engine, C++ computes the core features and the backend adds the rest in
+Python ([components.md](../architecture/components.md#c-analytics-engine--cpp_engine)). Analytics state is per session, so two sessions
+replaying the same rows get the same values. `trade_*` fields appear only when the snapshot carries trade data.
+
+Custom alert rules (`/alerts/rules`) compare against these values as they are, so a `spoofing_risk` threshold is on the 0–1 scale.

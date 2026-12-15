@@ -13,7 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.core.security import create_access_token
 from app.main import app
-from app.services import session_lifecycle
+from app.services import pipeline, session_lifecycle
 from app.state import session_manager
 
 POLICY_VIOLATION = 1008
@@ -342,9 +342,14 @@ async def test_set_session_mode_cancels_feeder_and_drains_queues(monkeypatch):
         await asyncio.sleep(0.05)
         feeder = s.feeder_task
         assert not feeder.done() and s.raw_snapshot_queue.qsize() > 0
+        old_processor = pipeline.get_session_processor(s)   # the session's replay-mode analytics
+        generation = s.analytics_generation
 
         await session_lifecycle.set_session_mode(s, "LIVE", "BTCUSDT")
         assert feeder.cancelled()
+        # Analytics restart from fresh state (P2-3 x P3-3): replay baselines don't leak into LIVE
+        assert s.analytics is None and s.analytics_generation == generation + 1
+        assert pipeline.get_session_processor(s) is not old_processor
         assert s.raw_snapshot_queue.qsize() == 0      # no replay leftovers mixed into LIVE
         assert s.feeder_task is None
         assert session_manager.has_live_sessions()

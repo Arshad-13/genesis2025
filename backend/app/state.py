@@ -4,17 +4,18 @@ Everything that used to be a module-level global in the old monolithic main.py l
 Mutable scalar state (mode, active symbol, selected engine) is kept on ``runtime`` so every
 module reads the current value instead of a stale copy bound at import time.
 
-Note: these objects are shared by *all* sessions/users (one analytics engine). That is current
-behaviour, tracked as a known issue in docs/FIX_PLAN.md. The data mode is per session
-(UserSession.mode); ``runtime.mode`` is only a summary of it.
+Analytics state is NOT here: every session has its own AnalyticsEngine/SnapshotProcessor,
+created lazily by the analytics worker (app/services/pipeline.py) and released with the
+session (FIX_PLAN P2-3). The data mode is per session too (UserSession.mode, FIX_PLAN P3-3);
+``runtime.mode`` is only a summary of it.
 """
 import queue
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from app import config
 from app.services.alerts import AlertSystem
-from app.services.analytics.core import AnalyticsEngine
-from app.services.analytics.processor import SnapshotProcessor
+from app.services.analytics.core import AlertAuditLog
 from app.services.buffers import SafeDataBuffer
 from app.services.connections import ConnectionManager
 from app.services.inference import ModelInference
@@ -52,14 +53,19 @@ runtime = RuntimeState()
 # Custom (user-defined) alert rules
 alert_system = AlertSystem()
 
-# Analytics: Python engine (always available) + C++/Python failover processor
-engine = AnalyticsEngine()
+# Analytics: per-session engines append their alerts to one process-wide audit log
+# (/alerts/history, /alerts/stats). runtime.cpp_client is shared; the C++ server keeps
+# separate state per session_id.
+alert_audit_log = AlertAuditLog(maxlen=1000)
 engine_state_lock = threading.Lock()  # guards engine switching
-snapshot_processor = SnapshotProcessor(cpp_client=None, analytics_engine=engine, max_failures=5)
+
+# Blocking per-snapshot work runs here, not on the event loop (FIX_PLAN P4-2)
+analytics_executor = ThreadPoolExecutor(max_workers=config.ANALYTICS_WORKERS, thread_name_prefix="analytics")
 
 # Sessions, model inference and paper trading
 session_manager = SessionManager()
 inference_engine = ModelInference()
+inference_lock = threading.Lock()  # one DeepLOB forward/backward at a time (shared model and grads)
 strategy_manager = SessionStrategyManager()
 
 # Process-wide data path

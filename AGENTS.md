@@ -53,12 +53,15 @@ Full docs: `docs/README.md` (architecture, guides, API, configuration, data mode
 
 ## Domain gotchas
 - **CSV layout:** interleaved per level (`bid_price_1, bid_volume_1, bid_price_2, …, ts`), header and rows agree. Always read columns by name; validate with `backend/scripts/data/fix_dataset.py --check`. Binance depth streams have no exchange time: `exchange_ts` is empty.
-- **`spoofing_risk` is 0–100**, but the strategy threshold (0.6), the regime rule and the UI treat it as 0–1 (P2-1).
-- **One analytics engine is shared by all sessions,** so stateful features mix across sessions (P2-3).
-- **The C++ engine has fewer features than Python** and some formulas differ (P2-5). Code that reads optional fields must handle them being absent.
-- Python engine: OFI = Cont-style L1 order-flow imbalance, `clip(ofi/500, −1, 1)`; OBI = level-weighted (bid − ask)/total over the visible depth;
-  microprice = (bid_q·ask_px + ask_q·bid_px)/(bid_q + ask_q). The C++ engine uses L1-only OBI and OFI/1000.
-  Regimes: 0 Calm, 1 Stressed, 2 Execution Hot, 3 Manipulation Suspected.
+- **`spoofing_risk` is 0–1** in both engines (fixed in P2-1). `severity` is always lowercase.
+- **Analytics state is per session:** each session has its own `AnalyticsEngine`/`SnapshotProcessor` (and its own C++ state, keyed by
+  `Snapshot.session_id`). Never share an engine between sessions.
+- **Both engines compute the same core features** (OFI, OBI, microprice, gaps, spoofing risk); the backend adds the Python-only
+  features after a C++ result, so the snapshot schema is the same either way. A core formula change must be made in
+  `core.py` *and* `analytics_engine.cpp`, and the parity fixture re-recorded (`backend/scripts/record_cpp_parity_fixture.py`).
+- Core definitions: OFI = Cont-style L1 order-flow imbalance, `clip(ofi/500, −1, 1)`; OBI = level-weighted (bid − ask)/total over the top 5 levels;
+  microprice = (bid_q·ask_px + ask_q·bid_px)/(bid_q + ask_q).
+  Regimes (`regime`/`regime_label`, KMeans): 0 Calm, 1 Stressed, 2 Execution Hot, 3 Manipulation Suspected; `regime_rule` is a separate rule-based label.
 
 ## Docker
 ```bash

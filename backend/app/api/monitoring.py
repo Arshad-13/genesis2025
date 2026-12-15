@@ -4,6 +4,7 @@ import logging
 import os
 import time
 from collections import deque
+import uuid
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -12,8 +13,9 @@ from sqlalchemy import text
 from app.config import CPP_ENGINE_HOST, CPP_ENGINE_PORT, USE_CPP_ENGINE
 from app.core.database import engine as db_engine
 from app.core.db_pool import get_connection_pool, get_pool_stats
+from app.services.analytics.core import AnalyticsEngine
 from app.services.engine_control import initialize_cpp_engine
-from app.state import data_buffer, engine, engine_state_lock, manager, metrics, runtime, session_manager
+from app.state import data_buffer, engine_state_lock, manager, metrics, runtime, session_manager
 
 router = APIRouter(tags=["Monitoring"])
 logger = logging.getLogger(__name__)
@@ -209,7 +211,9 @@ def engine_status():
         "cpp_host": CPP_ENGINE_HOST,
         "cpp_port": CPP_ENGINE_PORT,
         "cpp_available": runtime.cpp_client is not None,
-        "fallback_available": True  # Python engine always available
+        "fallback_available": True,  # Python engine always available
+        # Analytics state is per session (FIX_PLAN P2-3): one engine per active session
+        "session_engines": sum(1 for s in list(session_manager.sessions.values()) if s.analytics is not None),
     }
 
 @router.post("/engine/switch/{target_engine}")
@@ -237,10 +241,24 @@ def switch_engine(target_engine: str):
         return {"status": "success", "message": "Switched to Python engine", "engine": runtime.engine_mode}
 
 @router.post("/engine/benchmark")
-async def run_benchmark():
-    """Run comprehensive benchmark comparing both engines."""
+def run_benchmark():
+    """Run comprehensive benchmark comparing both engines (on throwaway engine state)."""
     if runtime.engine_mode != "cpp" or runtime.cpp_client is None:
         return {"status": "error", "message": "C++ engine not available for benchmarking"}
+    # Never touch a session's state: a fresh Python engine and a one-off C++ key
+    engine = AnalyticsEngine()
+    cpp_client = runtime.cpp_client
+    bench_key = f"__benchmark__:{uuid.uuid4().hex[:8]}"
+    try:
+        return _run_benchmark(engine, cpp_client, bench_key)
+    finally:
+        try:
+            cpp_client.release_session(bench_key)
+        except Exception:
+            pass
+
+
+def _run_benchmark(engine, cpp_client, bench_key):
     
     test_snapshot = {
         "timestamp": "2024-01-01T00:00:00",
@@ -252,7 +270,7 @@ async def run_benchmark():
     # Warmup
     for _ in range(10):
         engine.process_snapshot(test_snapshot)
-        runtime.cpp_client.process_snapshot(test_snapshot)
+        cpp_client.process_snapshot(test_snapshot, session_id=bench_key)
     
     # Benchmark Python
     py_times = []
@@ -265,7 +283,7 @@ async def run_benchmark():
     cpp_times = []
     for _ in range(100):
         try:
-            result = runtime.cpp_client.process_snapshot(test_snapshot)
+            result = cpp_client.process_snapshot(test_snapshot, session_id=bench_key)
             cpp_times.append(result.get("latency_ms", 0))
         except Exception as e:
             return {"status": "error", "message": f"C++ benchmark failed: {e}"}

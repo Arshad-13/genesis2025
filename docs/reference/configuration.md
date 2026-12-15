@@ -58,6 +58,7 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 | `RAW_QUEUE_SIZE` | `2000` | LIVE ingest queue |
 | `REPLAY_BATCH_SIZE` | `500` | Rows per DB replay fetch |
 | `BACKPRESSURE_THRESHOLD` | `1500` | Above this queue depth, DB replay **drops** the snapshot and pauses 0.5 s |
+| `ANALYTICS_WORKERS` | `4` | Threads that run the blocking per-snapshot work (C++ call, Python analytics, DeepLOB) off the event loop. Each session still processes its snapshots one at a time, in order |
 
 ## Backend — custom alerts
 

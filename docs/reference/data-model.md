@@ -52,9 +52,13 @@ Created by `scripts/init_database.sh` and `.ps1`. Read by the backend through as
 These are the source of truth. The services generate code from them at build time: `cpp_engine` uses `protoc --cpp_out`, `market_ingestor`
 uses `grpc_tools.protoc`, and the backend has committed copies in `backend/app/grpc_stubs/`.
 
-**`analytics.proto`**, package `analytics`: `service AnalyticsService { rpc ProcessSnapshot(Snapshot) returns (ProcessedSnapshot) }`
-- `Snapshot`: `timestamp` (string), `repeated PriceLevel bids`, `repeated PriceLevel asks` (`PriceLevel` = `price`, `volume`), `mid_price`.
-- `ProcessedSnapshot`: the C++ feature set (see [components.md](../architecture/components.md#c-analytics-engine--cpp_engine)) plus `repeated Anomaly`.
+**`analytics.proto`**, package `analytics`: `service AnalyticsService { rpc ProcessSnapshot(Snapshot) returns (ProcessedSnapshot); rpc ReleaseSession(SessionRef) returns (ReleaseResponse) }`
+- `Snapshot`: `timestamp` (string), `repeated PriceLevel bids`, `repeated PriceLevel asks` (`PriceLevel` = `price`, `volume`), `mid_price`,
+  `session_id` (which engine state to use; empty = a shared `default` state).
+- `ProcessedSnapshot`: the core feature set (see [components.md](../architecture/components.md#c-analytics-engine--cpp_engine)), the
+  intermediates the backend needs (`volume_volatility`, `volatility`, `spread_z`, `spread_std`, `prev_avg_spread`, `avg_l1_vol`,
+  `spoofing_detected/side/volume_ratio/price_level`), the heuristic `regime`/`regime_label` and `repeated Anomaly`. `spoofing_risk` is 0–1.
+- `SessionRef { session_id }` → `ReleaseResponse { released, active_sessions }`: drops the state kept for that key.
 
 **`live.proto`**: `service LiveFeedService { rpc StreamSnapshots(SubscribeRequest) returns (stream LiveSnapshot); rpc ChangeSymbol(ChangeSymbolRequest) returns (ChangeSymbolResponse) }`
 
@@ -64,6 +68,7 @@ cd backend
 python -m grpc_tools.protoc -I ../proto --python_out=app/grpc_stubs --grpc_python_out=app/grpc_stubs ../proto/analytics.proto ../proto/live.proto
 # then make the generated *_pb2_grpc.py imports relative:  import x_pb2  →  from . import x_pb2
 ```
+With grpcio-tools 1.76 the generated code needs protobuf ≥ 6.31.1 at runtime (`requirements.freeze.txt` pins 6.33.2).
 
 ## Generated files
 

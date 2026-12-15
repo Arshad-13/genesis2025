@@ -3,7 +3,6 @@ import numpy as np
 from datetime import datetime, timedelta
 from sklearn.cluster import KMeans
 from collections import deque, defaultdict
-import hashlib
 from typing import Dict, List, Tuple, Optional
 import threading
 import time
@@ -134,7 +133,7 @@ class TradeClassifier:
             if rapid_trading:
                 anomalies.append({
                     'type': 'RAPID_TRADING',
-                    'severity': 'MEDIUM',
+                    'severity': 'medium',
                     'message': rapid_trading['message'],
                     'timestamp': last_5_trades[-1]['timestamp'],
                     'trade_count': rapid_trading['trade_count'],
@@ -172,7 +171,7 @@ class AnomalyDetectionUtils:
                 'z_score': z_score,
                 'avg': avg_volume,
                 'std': std_volume,
-                'severity': 'MEDIUM' if abs(z_score) < 5 else 'HIGH'
+                'severity': 'medium' if abs(z_score) < 5 else 'high'
             }
         return None
     
@@ -320,13 +319,68 @@ class DataValidator:
         if DataValidator._is_valid_number(value):
             return float(value)
         return default
-from typing import Dict, List, Tuple, Optional
+# Severity is always one of these lowercase strings (FIX_PLAN P2-7). Every producer emits lowercase,
+# and AlertManager normalises anything else on the way in, so consumers (API, UI) can compare exactly.
+SEVERITY_LEVELS = ("low", "medium", "high", "critical")
+
+
+def normalize_severity(severity) -> str:
+    """Return ``severity`` as one of SEVERITY_LEVELS (lowercase). Unknown values become 'medium'."""
+    s = str(severity or "").strip().lower()
+    return s if s in SEVERITY_LEVELS else "medium"
+
+
+class AlertAuditLog:
+    """Process-wide, thread-safe audit log of engine alerts from every session.
+
+    Each session has its own AnalyticsEngine and AlertManager (dedup and escalation are
+    per session); they all append here, so ``/alerts/history`` and ``/alerts/stats`` keep a
+    process-wide view. Entries carry ``session_id``.
+    """
+    def __init__(self, maxlen=1000):
+        self._lock = threading.Lock()
+        self._entries = deque(maxlen=maxlen)
+        self._counts = defaultdict(int)
+        self._total = 0
+
+    def append(self, entry: dict):
+        with self._lock:
+            self._entries.append(entry)
+            self._counts[entry.get("type", "UNKNOWN")] += 1
+            self._total += 1
+
+    def get_history(self, limit=100, session_id=None):
+        """Newest last. ``limit <= 0`` returns []. ``session_id`` filters to one session."""
+        if limit <= 0:
+            return []
+        with self._lock:
+            entries = list(self._entries)
+        if session_id is not None:
+            entries = [e for e in entries if e.get("session_id") == session_id]
+        return entries[-limit:]
+
+    def get_stats(self):
+        with self._lock:
+            return {
+                "total_alerts_logged": len(self._entries),
+                "total_alerts_since_start": self._total,
+                "alert_counts_by_type": dict(self._counts),
+                "sessions": len({e.get("session_id") for e in self._entries}),
+            }
+
 
 class AlertManager:
-    """Manages alert deduplication, severity escalation, and audit logging."""
-    def __init__(self, dedup_window_seconds=5):
+    """Manages alert deduplication, severity escalation, and audit logging.
+
+    Dedup key: (type, severity, side). It deliberately excludes the message and every numeric
+    detail, which change on every tick and used to make the key unique (FIX_PLAN P2-7).
+    """
+    def __init__(self, dedup_window_seconds=5, audit_log: Optional["AlertAuditLog"] = None,
+                 session_id: Optional[str] = None):
+        self.audit_log = audit_log      # shared process-wide log (optional)
+        self.session_id = session_id
         self.dedup_window = dedup_window_seconds
-        self.recent_alerts = {}  # alert_hash -> last_seen_timestamp
+        self.recent_alerts = {}  # dedup key -> last_seen_timestamp
         self.alert_history = deque(maxlen=1000)  # Audit log
         self.alert_counts = defaultdict(int)  # Counter per alert type
         self.escalation_thresholds = {
@@ -336,12 +390,16 @@ class AlertManager:
         }
         
     def _hash_alert(self, alert):
-        """Generate unique hash for alert deduplication."""
-        key = f"{alert['type']}_{alert['message']}"
-        return hashlib.md5(key.encode()).hexdigest()
+        """Dedup key: alert type + severity level (+ book side when the alert has one)."""
+        side = alert.get('side')
+        key = f"{alert['type']}|{normalize_severity(alert.get('severity'))}"
+        if side:
+            key += f"|{str(side).upper()}"
+        return key
     
     def should_suppress(self, alert, current_time):
         """Check if alert should be suppressed due to recent occurrence."""
+        alert['severity'] = normalize_severity(alert.get('severity'))
         alert_hash = self._hash_alert(alert)
         
         if alert_hash in self.recent_alerts:
@@ -358,6 +416,7 @@ class AlertManager:
     def escalate_severity(self, alert):
         """Escalate alert severity based on frequency."""
         alert_type = alert['type']
+        alert['severity'] = normalize_severity(alert.get('severity'))
         self.alert_counts[alert_type] += 1
         
         if alert_type in self.escalation_thresholds:
@@ -372,16 +431,21 @@ class AlertManager:
         return alert
     
     def log_alert(self, alert, timestamp):
-        """Add alert to audit log."""
-        self.alert_history.append({
+        """Add alert to audit log (and to the shared process-wide log, if any)."""
+        entry = {
             "timestamp": timestamp,
             "type": alert['type'],
-            "severity": alert['severity'],
+            "severity": normalize_severity(alert.get('severity')),
             "message": alert['message']
-        })
+        }
+        self.alert_history.append(entry)
+        if self.audit_log is not None:
+            self.audit_log.append({**entry, "session_id": self.session_id})
     
     def get_alert_history(self, limit=100):
-        """Retrieve recent alert history."""
+        """Retrieve recent alert history (newest last). ``limit <= 0`` returns an empty list."""
+        if limit <= 0:
+            return []
         return list(self.alert_history)[-limit:]
     
     def get_alert_stats(self):
@@ -521,14 +585,37 @@ class MarketSimulator:
             "last_trade_price": round(self.last_trade_price, 2)
         }
 
+# Core feature definitions shared with the C++ engine (cpp_engine/src/analytics_engine.cpp).
+# Change them in both places; backend/tests/test_engine_parity.py checks they agree.
+OFI_SCALE = 500.0          # ofi = clip(raw Cont OFI / OFI_SCALE, -1, 1)
+OBI_LEVELS = 5             # obi = level-weighted (bid - ask) / total over the top OBI_LEVELS levels
+VOLATILITY_WINDOW = 20     # mid prices in the short realised-volatility window (regime feature)
+GAP_VOLUME_THRESHOLD = 50  # a level with less volume than this is a liquidity gap
+
+# Fields every engine's core must provide (Python: AnalyticsEngine._compute_core, C++: ProcessSnapshot).
+CORE_FIELDS = (
+    "mid_price", "spread", "best_bid", "best_ask", "q_bid", "q_ask",
+    "ofi", "obi", "microprice", "divergence", "directional_prob",
+    "gap_count", "gap_severity_score", "spoofing_risk", "volume_volatility",
+    "volatility", "spread_z", "spread_std", "prev_avg_spread", "avg_l1_vol", "spoofing",
+)
+
+
 class AnalyticsEngine:
-    def __init__(self):
+    """Stateful analytics for ONE stream of snapshots.
+
+    Every backend session gets its own instance (FIX_PLAN P2-3); never share one between
+    sessions, because OFI, EWMA baselines, VPIN buckets, detector history and the KMeans
+    regime model all depend on the previous snapshots of the same stream.
+    """
+    def __init__(self, audit_log: Optional[AlertAuditLog] = None, session_id: Optional[str] = None):
+        self.session_id = session_id
         self._lock = threading.RLock()
         self.history = deque(maxlen=600)
         self.window_size = 600 
         
         # Alert Management
-        self.alert_manager = AlertManager(dedup_window_seconds=5)
+        self.alert_manager = AlertManager(dedup_window_seconds=5, audit_log=audit_log, session_id=session_id)
         self.last_cleanup_time = datetime.now()
         
         # Feature F: Market State Clusters
@@ -568,6 +655,7 @@ class AnalyticsEngine:
         self.spoofing_risk_history = deque(maxlen=100)
         self.volume_volatility_history = deque(maxlen=20)
         self.spoofing_events_count = 0
+        self._spoof_ticks = 0  # drives the event-count decay (every 10 snapshots)
 
         # Feature C, D, E State
         self.prev_bids = []
@@ -607,6 +695,11 @@ class AnalyticsEngine:
         self.trade_classifier = TradeClassifier(tick_size=0.01)
         self.mid_price_history = deque(maxlen=100)  # Track mid-prices for realized spread
         self.trade_metrics_history = deque(maxlen=1000)  # Store trade metrics
+
+        # Realised volatility windows and EWMA-GARCH(1,1) state
+        self._returns_history = deque(maxlen=3000)
+        self._last_mid_price = None
+        self._garch_variance = 1e-5
     
     def detect_advanced_anomalies(self, snapshot: dict) -> list:
         with self._lock:
@@ -829,16 +922,53 @@ class AnalyticsEngine:
             self.training_in_progress = False
             self.pending_training = False
 
-    def process_snapshot(self, snapshot):
-        with self._lock:
-            return self._process_snapshot(snapshot)
+    # ------------------------------------------------------------------
+    # Snapshot processing
+    #
+    #   process_snapshot()  = _prepare -> _compute_core -> _compute_extended   (Python engine)
+    #   prepare_snapshot() + C++ core + enrich()                              (C++ engine)
+    #
+    # The C++ engine (cpp_engine/src/analytics_engine.cpp) implements _compute_core with the
+    # same formulas and returns the same CORE_FIELDS. Everything else (KMeans regime, VPIN and
+    # trade metrics, realised/GARCH volatility, liquidity-gap detail, every anomaly and the
+    # AlertManager) always runs here, so the snapshot schema is identical whichever engine
+    # computed the core (FIX_PLAN P2-5). See docs/architecture/components.md.
+    # ------------------------------------------------------------------
 
-    def _process_snapshot(self, snapshot):
-        processing_start = time.time()
-        
-        # Validate input data
+    def process_snapshot(self, snapshot):
+        """Full Python path: validate, compute core features, then the Python-only features."""
+        ok, prepared = self._prepare(snapshot)
+        if not ok:
+            return prepared
+        return self.process_prepared(prepared)
+
+    def process_prepared(self, snapshot):
+        """Python path for a snapshot already returned by :meth:`prepare_snapshot`."""
+        with self._lock:
+            snapshot = dict(snapshot)
+            core = self._compute_core(snapshot)
+            return self._compute_extended(snapshot, core)
+
+    def prepare_snapshot(self, snapshot):
+        """Validate and sanitise a *copy* of ``snapshot``.
+
+        Returns ``(True, prepared_snapshot)`` or ``(False, error_result)``. The caller's dict is
+        never modified: in LIVE mode one snapshot dict is shared by every session.
+        """
+        return self._prepare(snapshot)
+
+    def enrich(self, snapshot, core):
+        """Python-only features on top of ``core`` computed elsewhere (the C++ engine).
+
+        ``snapshot`` must come from :meth:`prepare_snapshot`; ``core`` must hold CORE_FIELDS.
+        """
+        with self._lock:
+            return self._compute_extended(dict(snapshot), core)
+
+    @staticmethod
+    def _prepare(snapshot):
+        snapshot = dict(snapshot)
         is_valid, validation_errors = DataValidator.validate_snapshot(snapshot)
-        
         if not is_valid:
             # Log validation errors
             print(f"WARNING: Data validation failed: {validation_errors}")
@@ -848,7 +978,7 @@ class AnalyticsEngine:
             is_valid, validation_errors = DataValidator.validate_snapshot(snapshot)
             if not is_valid:
                 # Still invalid, return minimal safe snapshot
-                return {
+                return False, {
                     **snapshot,
                     'anomalies': [{
                         'type': 'DATA_VALIDATION_ERROR',
@@ -856,16 +986,20 @@ class AnalyticsEngine:
                         'message': f"Invalid data: {', '.join(validation_errors[:3])}"
                     }]
                 }
-        
+        return True, snapshot
+
+    def _compute_core(self, snapshot):
+        """Core features shared with the C++ engine. Keep in step with analytics_engine.cpp."""
         bids = snapshot['bids']
         asks = snapshot['asks']
-        
+        mid_price = snapshot['mid_price']
+
         # L1 Metrics
         best_bid_px, best_bid_q = bids[0]
         best_ask_px, best_ask_q = asks[0]
-        
-        # --- Feature F: Order Flow Imbalance (OFI) ---
-        ofi = 0
+
+        # --- Order Flow Imbalance (Cont et al.), L1, against this session's previous snapshot ---
+        ofi = 0.0
         if self.prev_best_bid is not None:
             # Bid OFI
             if best_bid_px > self.prev_best_bid:
@@ -874,7 +1008,7 @@ class AnalyticsEngine:
                 ofi -= self.prev_bid_q
             else: # Price unchanged
                 ofi += (best_bid_q - self.prev_bid_q)
-            
+
             # Ask OFI (Inverted logic for supply)
             if best_ask_px > self.prev_best_ask:
                 ofi += self.prev_ask_q
@@ -882,59 +1016,187 @@ class AnalyticsEngine:
                 ofi -= best_ask_q
             else:
                 ofi -= (best_ask_q - self.prev_ask_q)
-        
+
         # Update state for next tick
         self.prev_best_bid = best_bid_px
         self.prev_best_ask = best_ask_px
         self.prev_bid_q = best_bid_q
         self.prev_ask_q = best_ask_q
-        
-        # Normalize OFI (simple scaling for UI)
-        ofi_normalized = np.clip(ofi / 500, -1, 1) # Assuming avg size ~500
 
-        # Get mid_price and spread early for trade classification
+        # Normalize OFI to [-1, 1]
+        ofi_normalized = float(np.clip(ofi / OFI_SCALE, -1, 1))
+
         spread = best_ask_px - best_bid_px
+
+        # --- Multi-level weighted OBI over the top OBI_LEVELS levels (weights exp(-0.5*i)) ---
+        w_obi_bid = 0.0
+        w_obi_ask = 0.0
+        total_w = 0.0
+        for i in range(min(OBI_LEVELS, len(bids), len(asks))):
+            weight = np.exp(-0.5 * i) # Decay weight: 1.0, 0.6, 0.36...
+            w_obi_bid += bids[i][1] * weight
+            w_obi_ask += asks[i][1] * weight
+            total_w += (bids[i][1] + asks[i][1]) * weight
+        obi = (w_obi_bid - w_obi_ask) / total_w if total_w > 1e-9 else 0.0
+
+        # Microprice
+        total_q_1 = best_bid_q + best_ask_q
+        if total_q_1 > 1e-9:  # Safe threshold
+            microprice = (best_bid_q * best_ask_px + best_ask_q * best_bid_px) / total_q_1
+        else:
+            microprice = (best_ask_px + best_bid_px) / 2
+
+        # Divergence -> directional probability (percent)
+        divergence = microprice - mid_price
+        divergence_score = divergence / self.tick_size
+        exponent = min(max(-2.0 * divergence_score, -500.0), 500.0)
+        directional_prob = 100.0 / (1.0 + np.exp(exponent))
+
+        # --- Short-window realised volatility (regime feature) ---
+        self.history.append(mid_price)
+        volatility = 0.0
+        if len(self.history) >= VOLATILITY_WINDOW:
+            prices = np.array(list(self.history)[-VOLATILITY_WINDOW:])
+            log_returns = np.diff(np.log(prices))
+            volatility = float(np.std(log_returns) * 1000)
+
+        # --- Dynamic spread z-score (EWMA) ---
+        prev_avg_spread = self.avg_spread
+        self.avg_spread = (1 - self.alpha) * self.avg_spread + self.alpha * spread
+        self.avg_spread_sq = (1 - self.alpha) * self.avg_spread_sq + self.alpha * (spread ** 2)
+        std_spread = float(np.sqrt(max(0, self.avg_spread_sq - self.avg_spread**2)))
+        spread_z = (spread - self.avg_spread) / max(std_spread, 1e-6)
+
+        # --- Liquidity gap counts (detail is built in _compute_extended) ---
+        gap_count = 0
+        gap_severity_score = 0
+        for side in (bids, asks):
+            for i in range(min(10, len(side))):
+                if side[i][1] < GAP_VOLUME_THRESHOLD:
+                    gap_count += 1
+                    gap_severity_score += (10 - i) * 2  # gaps near the top of book weigh more
+
+        # --- L1 volume baseline and volume volatility ---
+        current_l1_vol = (best_bid_q + best_ask_q) / 2
+        self.avg_l1_vol = (1 - self.alpha) * self.avg_l1_vol + self.alpha * current_l1_vol
+        self.volume_volatility_history.append(current_l1_vol)
+        volume_volatility = 0.0
+        if len(self.volume_volatility_history) > 5:
+            vol_array = np.array(list(self.volume_volatility_history))
+            volume_volatility = float(np.std(vol_array) / (np.mean(vol_array) + 1e-6))
+
+        # --- Spoofing-like behaviour: a large L1 order (> 3x avg) vanishes (< 0.3x avg) at the same price ---
+        spoofing = None
+        if self.prev_bids:
+            prev_px, prev_q = self.prev_bids[0]
+            if prev_q > (3 * self.avg_l1_vol) and best_bid_q < (0.3 * self.avg_l1_vol) and abs(best_bid_px - prev_px) < 0.001:
+                spoofing = {"side": "BID", "volume_ratio": prev_q / max(best_bid_q, 1), "price_level": best_bid_px}
+                self.spoofing_events_count += 1
+        if self.prev_asks:
+            prev_px, prev_q = self.prev_asks[0]
+            if prev_q > (3 * self.avg_l1_vol) and best_ask_q < (0.3 * self.avg_l1_vol) and abs(best_ask_px - prev_px) < 0.001:
+                spoofing = {"side": "ASK", "volume_ratio": prev_q / max(best_ask_q, 1), "price_level": best_ask_px}
+                self.spoofing_events_count += 1
+        self.prev_bids = bids
+        self.prev_asks = asks
+
+        # --- Spoofing risk, 0-1 (FIX_PLAN P2-1): volume volatility + recent events + L1 size ---
+        base_risk = min(volume_volatility * 0.5, 0.3)
+        event_risk = min(self.spoofing_events_count * 0.05, 0.4)
+        size_risk = 0.0
+        if current_l1_vol > (4 * self.avg_l1_vol):
+            size_risk = 0.3
+        elif current_l1_vol > (2 * self.avg_l1_vol):
+            size_risk = 0.15
+        spoofing_risk = min(base_risk + event_risk + size_risk, 1.0)
+
+        # Decay the event count by one every 10 snapshots
+        self._spoof_ticks += 1
+        if self._spoof_ticks % 10 == 0:
+            self.spoofing_events_count = max(0, self.spoofing_events_count - 1)
+        self.spoofing_risk_history.append(spoofing_risk)
+
+        return {
+            "mid_price": mid_price,
+            "spread": spread,
+            "best_bid": best_bid_px,
+            "best_ask": best_ask_px,
+            "q_bid": best_bid_q,
+            "q_ask": best_ask_q,
+            "ofi": ofi_normalized,
+            "obi": obi,
+            "microprice": microprice,
+            "divergence": divergence,
+            "directional_prob": directional_prob,
+            "gap_count": gap_count,
+            "gap_severity_score": gap_severity_score,
+            "spoofing_risk": spoofing_risk,
+            "volume_volatility": volume_volatility,
+            "volatility": volatility,
+            "spread_z": spread_z,
+            "spread_std": std_spread,
+            "prev_avg_spread": prev_avg_spread,
+            "avg_l1_vol": self.avg_l1_vol,
+            "spoofing": spoofing,
+        }
+
+    def _compute_extended(self, snapshot, core):
+        """Python-only features and every anomaly, from the prepared snapshot plus ``core``."""
+        processing_start = time.time()
+
+        bids = snapshot['bids']
+        asks = snapshot['asks']
         mid_price = snapshot['mid_price']
+        spread = core['spread']
+        best_bid_px = core['best_bid']
+        best_ask_px = core['best_ask']
+        obi = core['obi']
+        ofi_normalized = core['ofi']
+        volatility = core['volatility']
+        spoofing_risk = core['spoofing_risk']
+
+        # Keep the detectors' L1 baseline in step with whichever engine computed the core.
+        self.avg_l1_vol = core['avg_l1_vol']
 
         # --- Feature H: V-PIN Calculation (Priority #14) ---
         # Track mid-price history for realized spread calculations
         self.mid_price_history.append(mid_price)
-        
+
         # Process trade data if present
         trade_volume = snapshot.get('trade_volume', 0)
         trade_price = snapshot.get('last_trade_price', mid_price)
-        
+
         vpin = 0
         trade_side = None
         effective_spread = 0
         realized_spread = 0
-        
+
         if trade_volume > 0:
             # Classify trade using Lee-Ready algorithm
             trade_side = self.trade_classifier.classify_trade(
                 trade_price, mid_price, best_bid_px, best_ask_px
             )
-            
+
             # Calculate effective spread
             effective_spread = self.trade_classifier.calculate_effective_spread(
                 trade_price, mid_price, trade_side
             )
-            
+
             # Calculate realized spread (if we have previous mid-price)
             if len(self.mid_price_history) >= 2:
                 mid_price_before = self.mid_price_history[-2]
                 realized_spread = self.trade_classifier.calculate_realized_spread(
                     trade_price, mid_price_before, mid_price, trade_side
                 )
-            
+
             # Update V-PIN buckets
             if trade_side == 'buy':
                 self.current_bucket_buy += trade_volume
             elif trade_side == 'sell':
                 self.current_bucket_sell += trade_volume
-            
+
             self.current_bucket_vol += trade_volume
-            
+
             # Record trade info
             trade_info = {
                 'timestamp': snapshot.get('timestamp', datetime.now().isoformat()),
@@ -947,7 +1209,7 @@ class AnalyticsEngine:
             }
             self.trade_classifier.update_trade_history(trade_info)
             self.trade_metrics_history.append(trade_info)
-            
+
             # Complete bucket and calculate V-PIN
             if self.current_bucket_vol >= self.bucket_size:
                 # Calculate order imbalance for this bucket
@@ -955,50 +1217,24 @@ class AnalyticsEngine:
                 if total_vol > 0:
                     bucket_oi = abs(self.current_bucket_buy - self.current_bucket_sell) / total_vol
                     self.bucket_history.append(bucket_oi)
-                
+
                 # Calculate V-PIN as average of recent bucket imbalances
                 if len(self.bucket_history) >= 10:  # Need sufficient history
                     vpin = np.mean(self.bucket_history)
-                
+
                 # Reset bucket
                 self.current_bucket_vol = 0
                 self.current_bucket_buy = 0
                 self.current_bucket_sell = 0
-        
-        # Multi-level Weighted OBI (Level 1 has more weight)
-        w_obi_bid = 0
-        w_obi_ask = 0
-        total_w = 0
-        
-        for i in range(min(5, len(bids))):
-            weight = np.exp(-0.5 * i) # Decay weight: 1.0, 0.6, 0.36...
-            w_obi_bid += bids[i][1] * weight
-            w_obi_ask += asks[i][1] * weight
-            total_w += (bids[i][1] + asks[i][1]) * weight
-            
-        # Safe division
-        obi = (w_obi_bid - w_obi_ask) / total_w if total_w > 1e-9 else 0
-        
-        # Microprice
-        total_q_1 = best_bid_q + best_ask_q
-        if total_q_1 > 1e-9:  # Safe threshold
-            microprice = (best_bid_q * best_ask_px + best_ask_q * best_bid_px) / total_q_1
-        else:
-            microprice = (best_ask_px + best_bid_px) / 2
 
-        # Divergence
-        divergence = microprice - mid_price
-        divergence_score = divergence / self.tick_size
-        directional_prob = 1 / (1 + np.exp(-2 * divergence_score))
-        
         snapshot['spread'] = round(spread, 4)
         snapshot['obi'] = round(obi, 4)
         snapshot['ofi'] = round(ofi_normalized, 4)
         snapshot['vpin'] = round(vpin, 4) # Feature H (Priority #14)
-        snapshot['microprice'] = round(microprice, 2)
-        snapshot['divergence'] = round(divergence, 4)
-        snapshot['directional_prob'] = round(directional_prob * 100, 1)
-        
+        snapshot['microprice'] = round(core['microprice'], 2)
+        snapshot['divergence'] = round(core['divergence'], 4)
+        snapshot['directional_prob'] = round(core['directional_prob'], 1)
+
         # Priority #14: Add trade metrics
         if trade_volume > 0:
             snapshot['trade_side'] = trade_side
@@ -1007,41 +1243,24 @@ class AnalyticsEngine:
             snapshot['trade_classified'] = True
         else:
             snapshot['trade_classified'] = False
-        
+
         # Add L1 fields
         snapshot['best_bid'] = best_bid_px
         snapshot['best_ask'] = best_ask_px
-        snapshot['q_bid'] = best_bid_q
-        snapshot['q_ask'] = best_ask_q
-        
-        # Feature F: Market State Clusters
-        self.history.append(mid_price)
-            
-        volatility = 0
-        if len(self.history) > 20:
-            prices = np.array(list(self.history)[-20:])
-            log_returns = np.diff(np.log(prices))
-            volatility = np.std(log_returns) * 1000
-            
-        # Dynamic Spread Z-Score
-        self.avg_spread = (1 - self.alpha) * self.avg_spread + self.alpha * spread
-        self.avg_spread_sq = (1 - self.alpha) * self.avg_spread_sq + self.alpha * (spread ** 2)
-        std_spread = np.sqrt(max(0, self.avg_spread_sq - self.avg_spread**2))
-        
-        # Safe division with minimum threshold
-        spread_z = (spread - self.avg_spread) / max(std_spread, 1e-6)
-        
-        # Updated Feature Vector with OFI
-        feature_vector = [spread_z, abs(obi), volatility, abs(ofi_normalized)]
+        snapshot['q_bid'] = core['q_bid']
+        snapshot['q_ask'] = core['q_ask']
+
+        # --- Market regime: KMeans over [spread_z, |obi|, volatility, |ofi|] ---
+        feature_vector = [core['spread_z'], abs(obi), volatility, abs(ofi_normalized)]
         self.feature_history.append(feature_vector)
-        
+
         # Clustering
         regime = 0
         if len(self.feature_history) > 50:
             # Check if we need to retrain (every 10 seconds)
-            should_retrain = (not self.is_fitted or 
+            should_retrain = (not self.is_fitted or
                             (datetime.now() - self.last_train_time).total_seconds() > 10)
-            
+
             # Trigger background training if needed and not already running
             if should_retrain and not self.training_in_progress and not self.pending_training:
                 self.pending_training = True
@@ -1052,7 +1271,7 @@ class AnalyticsEngine:
                     daemon=True
                 )
                 training_thread.start()
-            
+
             # Use existing model for prediction (non-blocking)
             if self.is_fitted:
                 with self.training_lock:
@@ -1062,63 +1281,42 @@ class AnalyticsEngine:
                     except Exception:
                         # If prediction fails, default to regime 0
                         regime = 0
-            
-        snapshot['regime'] = regime
+
+        # regime and regime_label always describe the same KMeans cluster (FIX_PLAN P2-2).
+        # The rule-based label is a separate field, regime_rule, set below.
+        snapshot['regime'] = int(regime)
         snapshot['regime_label'] = self.regime_labels.get(regime, "Unknown")
 
         # Anomalies
         anomalies = []
-        
-        # Initialize variables for metrics
+
+        # --- Feature C: Liquidity Gaps (detail; counts come from the core) ---
         gaps = []
-        gap_severity_score = 0
-        spoofing_risk = 0
-        volume_volatility = 0
-        liquidity_gaps = []  # For detailed gap analysis
-        
-        # --- Feature C: Liquidity Gaps ---
         gap_levels = []
         total_gap_volume = 0
-        
-        for i in range(min(10, len(bids))): 
-            if bids[i][1] < 50:  # Threshold for "tiny" liquidity (adjusted for realistic volumes)
-                gaps.append(f"Bid L{i+1}")
+        liquidity_gaps = []  # For detailed gap analysis
+
+        for i in range(min(10, max(len(bids), len(asks)))):
+            for side_name, levels in (("bid", bids), ("ask", asks)):
+                if i >= len(levels) or levels[i][1] >= GAP_VOLUME_THRESHOLD:
+                    continue
+                price, volume = levels[i]
+                gaps.append(f"{side_name.capitalize()} L{i+1}")
                 gap_levels.append(i+1)
-                total_gap_volume += bids[i][1]
-                # Weight gaps closer to top of book more heavily
-                gap_severity_score += (10 - i) * 2
-                
+                total_gap_volume += volume
                 # Add detailed gap info for visualization
-                risk_score = min(100, (10 - i) * 15 + (50 - bids[i][1]) * 2)
                 liquidity_gaps.append({
-                    "price": bids[i][0],
-                    "volume": bids[i][1],
-                    "side": "bid",
+                    "price": price,
+                    "volume": volume,
+                    "side": side_name,
                     "level": i + 1,
-                    "risk_score": risk_score
+                    "risk_score": min(100, (10 - i) * 15 + (GAP_VOLUME_THRESHOLD - volume) * 2)
                 })
-                
-            if asks[i][1] < 50:
-                gaps.append(f"Ask L{i+1}")
-                gap_levels.append(i+1)
-                total_gap_volume += asks[i][1]
-                gap_severity_score += (10 - i) * 2
-                
-                # Add detailed gap info for visualization
-                risk_score = min(100, (10 - i) * 15 + (50 - asks[i][1]) * 2)
-                liquidity_gaps.append({
-                    "price": asks[i][0],
-                    "volume": asks[i][1],
-                    "side": "ask",
-                    "level": i + 1,
-                    "risk_score": risk_score
-                })
-        
+
         # Track gap metrics for graphing
-        gap_count = len(gaps)
-        self.gap_history.append(gap_count)
-        self.gap_severity_history.append(gap_severity_score)
-        
+        self.gap_history.append(core['gap_count'])
+        self.gap_severity_history.append(core['gap_severity_score'])
+
         if gaps:
             severity = "critical" if len(gaps) > 6 or any(level <= 2 for level in gap_levels) else "high" if len(gaps) > 3 else "medium"
             anomalies.append({
@@ -1128,17 +1326,17 @@ class AnalyticsEngine:
                 "gap_count": len(gaps),
                 "affected_levels": gap_levels,
                 "total_gap_volume": total_gap_volume,
-                "gap_severity_score": gap_severity_score
+                "gap_severity_score": core['gap_severity_score']
             })
 
         # --- Feature E: Depth Shocks ---
         total_bid_depth = sum(b[1] for b in bids)
         total_ask_depth = sum(a[1] for a in asks)
-        
-        if self.prev_total_bid_depth > 1e-9:  # Safe threshold
+
+        if self.prev_total_bid_depth > 1e-9 and self.prev_total_ask_depth > 1e-9:  # Safe threshold
             bid_drop = (self.prev_total_bid_depth - total_bid_depth) / self.prev_total_bid_depth
             ask_drop = (self.prev_total_ask_depth - total_ask_depth) / self.prev_total_ask_depth
-            
+
             if bid_drop > 0.3 or ask_drop > 0.3:
                 anomalies.append({
                     "type": "DEPTH_SHOCK",
@@ -1146,80 +1344,34 @@ class AnalyticsEngine:
                     "message": f"Depth Shock! (Bid: -{bid_drop:.0%}, Ask: -{ask_drop:.0%})"
                 })
 
-        # --- Feature D: Spoofing-like Behavior ---
-        # Detect large orders at Top of Book (L1) that disappear without price movement
-        # Update rolling average of L1 volume
-        current_l1_vol = (bids[0][1] + asks[0][1]) / 2
-        self.avg_l1_vol = (1 - self.alpha) * self.avg_l1_vol + self.alpha * current_l1_vol
-        
-        # Track volume volatility for spoofing risk calculation
-        self.volume_volatility_history.append(current_l1_vol)
-        volume_volatility = 0
-        if len(self.volume_volatility_history) > 5:
-            vol_array = np.array(list(self.volume_volatility_history))
-            volume_volatility = np.std(vol_array) / (np.mean(vol_array) + 1e-6)
-        
-        spoofing_detected = False
-        spoofing_side = None
-        volume_ratio = 0
-        spoofing_risk = 0
-        
-        if self.prev_bids and len(self.prev_bids) > 0:
-            prev_L1_vol = self.prev_bids[0][1]
-            curr_L1_vol = bids[0][1]
-            # If volume was large (> 3x Average) and is now small (< 0.3x Average) AND price is same
-            if prev_L1_vol > (3 * self.avg_l1_vol) and curr_L1_vol < (0.3 * self.avg_l1_vol) and abs(bids[0][0] - self.prev_bids[0][0]) < 0.001:
-                spoofing_detected = True
-                spoofing_side = "BID"
-                volume_ratio = prev_L1_vol / max(curr_L1_vol, 1)
-                self.spoofing_events_count += 1
-                
-        if self.prev_asks and len(self.prev_asks) > 0:
-            prev_L1_vol = self.prev_asks[0][1]
-            curr_L1_vol = asks[0][1]
-            if prev_L1_vol > (3 * self.avg_l1_vol) and curr_L1_vol < (0.3 * self.avg_l1_vol) and abs(asks[0][0] - self.prev_asks[0][0]) < 0.001:
-                spoofing_detected = True
-                spoofing_side = "ASK"
-                volume_ratio = prev_L1_vol / max(curr_L1_vol, 1)
-                self.spoofing_events_count += 1
-        
-        # Calculate spoofing risk probability (0-100%)
-        # Based on: volume volatility, recent events, order size patterns
-        base_risk = min(volume_volatility * 50, 30)  # Volume volatility component
-        event_risk = min(self.spoofing_events_count * 5, 40)  # Recent events component
-        size_risk = 0
-        
-        # Check for suspicious large orders at L1
-        if current_l1_vol > (4 * self.avg_l1_vol):
-            size_risk = 30
-        elif current_l1_vol > (2 * self.avg_l1_vol):
-            size_risk = 15
-            
-        spoofing_risk = min(base_risk + event_risk + size_risk, 100)
-        
-        # Decay event count over time
-        if len(self.spoofing_risk_history) % 10 == 0:
-            self.spoofing_events_count = max(0, self.spoofing_events_count - 1)
-        
-        self.spoofing_risk_history.append(spoofing_risk)
-        
-        if spoofing_detected:
+        # --- Spread shock: spread above 3x its EWMA baseline (same rule as the C++ engine) ---
+        prev_avg_spread = core['prev_avg_spread']
+        if spread > 0 and prev_avg_spread > 0 and spread > 3 * prev_avg_spread:
+            anomalies.append({
+                "type": "SPREAD_SHOCK",
+                "severity": "medium",
+                "message": f"Wide spread detected: {spread:.4f} (avg {prev_avg_spread:.4f})",
+                "spread_value": spread,
+                "avg_spread": prev_avg_spread
+            })
+
+        # --- Feature D: Spoofing-like Behavior (detected in the core) ---
+        spoof = core.get('spoofing')
+        if spoof:
             anomalies.append({
                 "type": "SPOOFING",
                 "severity": "critical",
-                "message": f"Potential Spoofing: Large {spoofing_side} order cancelled (Volume dropped {volume_ratio:.1f}x)",
-                "side": spoofing_side,
-                "volume_ratio": volume_ratio,
-                "price_level": bids[0][0] if spoofing_side == "BID" else asks[0][0],
-                "spoofing_risk": spoofing_risk
+                "message": f"Potential Spoofing: Large {spoof['side']} order cancelled (Volume dropped {spoof['volume_ratio']:.1f}x)",
+                "side": spoof['side'],
+                "volume_ratio": spoof['volume_ratio'],
+                "price_level": spoof['price_level'],
+                "spoofing_risk": round(spoofing_risk, 4)
             })
 
         # --- Advanced Anomaly Detection (Fix #10) ---
         anomalies.extend(self._detect_advanced_anomalies(snapshot))
 
         # Update State
-        self.prev_bids = bids
-        self.prev_asks = asks
         self.prev_total_bid_depth = total_bid_depth
         self.prev_total_ask_depth = total_ask_depth
         self.prev_depth_profile = {'bids': bids[:10], 'asks': asks[:10]}
@@ -1228,7 +1380,8 @@ class AnalyticsEngine:
             anomalies.append({
                 "type": "HEAVY_IMBALANCE",
                 "severity": "high",
-                "message": f"Heavy {'BUY' if obi > 0 else 'SELL'} Pressure (OBI: {obi:.2f})"
+                "message": f"Heavy {'BUY' if obi > 0 else 'SELL'} Pressure (OBI: {obi:.2f})",
+                "side": "BID" if obi > 0 else "ASK"
             })
         if regime == 1:
              anomalies.append({
@@ -1242,15 +1395,15 @@ class AnalyticsEngine:
                 "severity": "critical",
                 "message": "Market Regime: CRITICAL/MANIPULATION"
             })
-        
+
         # Priority #14: Trade Anomaly Detection
         trade_anomalies = self.trade_classifier.detect_trade_anomalies()
         anomalies.extend(trade_anomalies)
-        
+
         # Process alerts through AlertManager
         current_time = datetime.now()
         filtered_anomalies = []
-        
+
         for alert in anomalies:
             # Check deduplication
             if not self.alert_manager.should_suppress(alert, current_time):
@@ -1259,14 +1412,14 @@ class AnalyticsEngine:
                 # Log to audit trail
                 self.alert_manager.log_alert(alert, snapshot.get('timestamp', current_time.isoformat()))
                 filtered_anomalies.append(alert)
-        
+
         # Periodic cleanup of old deduplication entries
         if (current_time - self.last_cleanup_time).total_seconds() > 60:
             self.alert_manager.cleanup_old_deduplications(current_time)
             self.last_cleanup_time = current_time
-        
+
         snapshot['anomalies'] = filtered_anomalies
-        
+
         # Processing time budget check
         processing_time_ms = (time.time() - processing_start) * 1000
         if processing_time_ms > 100:  # Warn if processing takes > 100ms
@@ -1275,18 +1428,13 @@ class AnalyticsEngine:
                 'severity': 'medium',
                 'message': f'Slow processing: {processing_time_ms:.1f}ms'
             })
-        
-        # Add graphing metrics
-        snapshot['gap_count'] = len(gaps)
-        snapshot['gap_severity_score'] = gap_severity_score
-        snapshot['spoofing_risk'] = spoofing_risk
-        snapshot['volume_volatility'] = volume_volatility
-        # Realized Volatility & EWMA GARCH(1,1)
-        if not hasattr(self, '_returns_history'):
-            self._returns_history = deque(maxlen=3000)
-            self._last_mid_price = None
-            self._garch_variance = 1e-5
 
+        # Add graphing metrics
+        snapshot['gap_count'] = int(core['gap_count'])
+        snapshot['gap_severity_score'] = core['gap_severity_score']
+        snapshot['spoofing_risk'] = round(spoofing_risk, 4)  # 0-1 (FIX_PLAN P2-1)
+        snapshot['volume_volatility'] = core['volume_volatility']
+        # Realized Volatility & EWMA GARCH(1,1)
         if self._last_mid_price is not None and self._last_mid_price > 0:
             ret = np.log(mid_price / self._last_mid_price)
             self._returns_history.append(ret)
@@ -1309,36 +1457,29 @@ class AnalyticsEngine:
 
         garch_forecast = float(np.sqrt(self._garch_variance) * 1000)
 
-        # Regime labeling
-        regime_label = "Calm"
-        z_score_spread = 0.0
-        if hasattr(self, 'avg_spread') and hasattr(self, 'avg_spread_sq'):
-            std_spread = np.sqrt(max(0, self.avg_spread_sq - self.avg_spread**2))
-            if std_spread > 1e-5:
-                z_score_spread = abs(spread - self.avg_spread) / std_spread
-        
-        # Access local ofi and spoofing_risk
+        # --- Rule-based market state (separate from the KMeans regime, FIX_PLAN P2-2) ---
+        z_score_spread = abs(core['spread_z']) if core['spread_std'] > 1e-5 else 0.0
         vpin_val = snapshot.get('vpin', 0.0)
-        
+
         if spoofing_risk > 0.6:
-            regime_label = "Manipulated"
+            regime_rule = "Manipulated"
         elif z_score_spread > 2.0 or vol_10 > 2.5:
-            regime_label = "Stressed"
-        elif vpin_val > 0.5 or abs(ofi) > 200:
-            regime_label = "Trending"
+            regime_rule = "Stressed"
+        elif vpin_val > 0.5 or abs(ofi_normalized) > 0.4:  # 0.4 = raw OFI 200 at OFI_SCALE 500
+            regime_rule = "Trending"
         else:
-            regime_label = "Calm"
+            regime_rule = "Calm"
 
         snapshot['volatility_10s'] = vol_10
         snapshot['volatility_60s'] = vol_60
         snapshot['volatility_300s'] = vol_300
         snapshot['garch_volatility'] = garch_forecast
-        snapshot['regime_label'] = regime_label
+        snapshot['regime_rule'] = regime_rule
 
         snapshot['liquidity_gaps'] = liquidity_gaps  # Add detailed gap data for visualization
-        
+
         return snapshot
-    
+
 def db_row_to_snapshot(row):
     bids = []
     asks = []

@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0f\x61nalytics.proto\x12\tanalytics\"+\n\nPriceLevel\x12\r\n\x05price\x18\x01 \x01(\x01\x12\x0e\n\x06volume\x18\x02 \x01(\x01\"z\n\x08Snapshot\x12\x11\n\ttimestamp\x18\x01 \x01(\t\x12#\n\x04\x62ids\x18\x02 \x03(\x0b\x32\x15.analytics.PriceLevel\x12#\n\x04\x61sks\x18\x03 \x03(\x0b\x32\x15.analytics.PriceLevel\x12\x11\n\tmid_price\x18\x04 \x01(\x01\":\n\x07\x41nomaly\x12\x0c\n\x04type\x18\x01 \x01(\t\x12\x10\n\x08severity\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"\x88\x03\n\x11ProcessedSnapshot\x12\x11\n\ttimestamp\x18\x01 \x01(\t\x12\x11\n\tmid_price\x18\x02 \x01(\x01\x12\x0e\n\x06spread\x18\x03 \x01(\x01\x12\x0b\n\x03ofi\x18\x04 \x01(\x01\x12\x0b\n\x03obi\x18\x05 \x01(\x01\x12%\n\tanomalies\x18\x06 \x03(\x0b\x32\x12.analytics.Anomaly\x12\x12\n\nmicroprice\x18\x07 \x01(\x01\x12\x12\n\ndivergence\x18\x08 \x01(\x01\x12\x18\n\x10\x64irectional_prob\x18\t \x01(\x01\x12\x0c\n\x04vpin\x18\n \x01(\x01\x12\x0e\n\x06regime\x18\x0b \x01(\x05\x12\x14\n\x0cregime_label\x18\x0c \x01(\t\x12\x10\n\x08\x62\x65st_bid\x18\r \x01(\x01\x12\x10\n\x08\x62\x65st_ask\x18\x0e \x01(\x01\x12\r\n\x05q_bid\x18\x0f \x01(\x01\x12\r\n\x05q_ask\x18\x10 \x01(\x01\x12\x11\n\tgap_count\x18\x11 \x01(\x05\x12\x1a\n\x12gap_severity_score\x18\x12 \x01(\x01\x12\x15\n\rspoofing_risk\x18\x13 \x01(\x01\x32X\n\x10\x41nalyticsService\x12\x44\n\x0fProcessSnapshot\x12\x13.analytics.Snapshot\x1a\x1c.analytics.ProcessedSnapshotb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0f\x61nalytics.proto\x12\tanalytics\"+\n\nPriceLevel\x12\r\n\x05price\x18\x01 \x01(\x01\x12\x0e\n\x06volume\x18\x02 \x01(\x01\"\x8e\x01\n\x08Snapshot\x12\x11\n\ttimestamp\x18\x01 \x01(\t\x12#\n\x04\x62ids\x18\x02 \x03(\x0b\x32\x15.analytics.PriceLevel\x12#\n\x04\x61sks\x18\x03 \x03(\x0b\x32\x15.analytics.PriceLevel\x12\x11\n\tmid_price\x18\x04 \x01(\x01\x12\x12\n\nsession_id\x18\x05 \x01(\t\" \n\nSessionRef\x12\x12\n\nsession_id\x18\x01 \x01(\t\"<\n\x0fReleaseResponse\x12\x10\n\x08released\x18\x01 \x01(\x08\x12\x17\n\x0f\x61\x63tive_sessions\x18\x02 \x01(\x05\":\n\x07\x41nomaly\x12\x0c\n\x04type\x18\x01 \x01(\t\x12\x10\n\x08severity\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\"\xf9\x04\n\x11ProcessedSnapshot\x12\x11\n\ttimestamp\x18\x01 \x01(\t\x12\x11\n\tmid_price\x18\x02 \x01(\x01\x12\x0e\n\x06spread\x18\x03 \x01(\x01\x12\x0b\n\x03ofi\x18\x04 \x01(\x01\x12\x0b\n\x03obi\x18\x05 \x01(\x01\x12%\n\tanomalies\x18\x06 \x03(\x0b\x32\x12.analytics.Anomaly\x12\x12\n\nmicroprice\x18\x07 \x01(\x01\x12\x12\n\ndivergence\x18\x08 \x01(\x01\x12\x18\n\x10\x64irectional_prob\x18\t \x01(\x01\x12\x0c\n\x04vpin\x18\n \x01(\x01\x12\x0e\n\x06regime\x18\x0b \x01(\x05\x12\x14\n\x0cregime_label\x18\x0c \x01(\t\x12\x10\n\x08\x62\x65st_bid\x18\r \x01(\x01\x12\x10\n\x08\x62\x65st_ask\x18\x0e \x01(\x01\x12\r\n\x05q_bid\x18\x0f \x01(\x01\x12\r\n\x05q_ask\x18\x10 \x01(\x01\x12\x11\n\tgap_count\x18\x11 \x01(\x05\x12\x1a\n\x12gap_severity_score\x18\x12 \x01(\x01\x12\x15\n\rspoofing_risk\x18\x13 \x01(\x01\x12\x19\n\x11volume_volatility\x18\x14 \x01(\x01\x12\x12\n\nvolatility\x18\x15 \x01(\x01\x12\x10\n\x08spread_z\x18\x16 \x01(\x01\x12\x12\n\nspread_std\x18\x17 \x01(\x01\x12\x17\n\x0fprev_avg_spread\x18\x18 \x01(\x01\x12\x12\n\navg_l1_vol\x18\x19 \x01(\x01\x12\x19\n\x11spoofing_detected\x18\x1a \x01(\x08\x12\x15\n\rspoofing_side\x18\x1b \x01(\t\x12\x1d\n\x15spoofing_volume_ratio\x18\x1c \x01(\x01\x12\x1c\n\x14spoofing_price_level\x18\x1d \x01(\x01\x32\x9d\x01\n\x10\x41nalyticsService\x12\x44\n\x0fProcessSnapshot\x12\x13.analytics.Snapshot\x1a\x1c.analytics.ProcessedSnapshot\x12\x43\n\x0eReleaseSession\x12\x15.analytics.SessionRef\x1a\x1a.analytics.ReleaseResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,13 +33,16 @@ if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_PRICELEVEL']._serialized_start=30
   _globals['_PRICELEVEL']._serialized_end=73
-  _globals['_SNAPSHOT']._serialized_start=75
-  _globals['_SNAPSHOT']._serialized_end=197
-  _globals['_ANOMALY']._serialized_start=199
-  _globals['_ANOMALY']._serialized_end=257
-  _globals['_PROCESSEDSNAPSHOT']._serialized_start=260
-  _globals['_PROCESSEDSNAPSHOT']._serialized_end=652
-  _globals['_ANALYTICSSERVICE']._serialized_start=654
-  _globals['_ANALYTICSSERVICE']._serialized_end=742
+  _globals['_SNAPSHOT']._serialized_start=76
+  _globals['_SNAPSHOT']._serialized_end=218
+  _globals['_SESSIONREF']._serialized_start=220
+  _globals['_SESSIONREF']._serialized_end=252
+  _globals['_RELEASERESPONSE']._serialized_start=254
+  _globals['_RELEASERESPONSE']._serialized_end=314
+  _globals['_ANOMALY']._serialized_start=316
+  _globals['_ANOMALY']._serialized_end=374
+  _globals['_PROCESSEDSNAPSHOT']._serialized_start=377
+  _globals['_PROCESSEDSNAPSHOT']._serialized_end=1010
+  _globals['_ANALYTICSSERVICE']._serialized_start=1013
+  _globals['_ANALYTICSSERVICE']._serialized_end=1170
 # @@protoc_insertion_point(module_scope)
-

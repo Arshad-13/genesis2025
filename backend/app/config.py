@@ -68,3 +68,11 @@ ALLOWED_ORIGINS = {
 # A rule that keeps matching fires (and is written to custom_alert_history) at most once per
 # this many seconds per session. 0 disables the cooldown.
 ALERT_COOLDOWN_SECONDS = float(os.getenv("ALERT_COOLDOWN_SECONDS", "30"))
+
+# --------------------------------------------------
+# Analytics worker pool
+# --------------------------------------------------
+# Threads that run the blocking per-snapshot work (C++ gRPC call, Python analytics,
+# DeepLOB forward/backward) off the event loop. Each session still processes its
+# snapshots one at a time, in order (FIX_PLAN P4-2).
+ANALYTICS_WORKERS = max(1, int(os.getenv("ANALYTICS_WORKERS", "4")))

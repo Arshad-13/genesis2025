@@ -33,6 +33,7 @@ from app.config import (
 )
 from app.grpc_stubs import live_pb2, live_pb2_grpc
 from app.services.pipeline import (
+    reset_session_analytics,
     session_analytics_worker_async,
     session_broadcast_loop,
     session_csv_replay_loop,
@@ -162,6 +163,9 @@ async def set_session_mode(
         session.replay_buffer.clear()
         session.data_buffer.clear()
         inference_engine.cleanup_session(session.session_id)
+        # Fresh analytics engine (OFI deltas, baselines, VPIN, regime model) for the new data; a
+        # snapshot still in flight from the old mode is dropped by the worker's generation check.
+        reset_session_analytics(session)
 
         previous = session.mode
         session.mode = mode

@@ -38,80 +38,143 @@ from app.config import (
 )
 from app.core.db_pool import get_connection, return_connection
 from app.grpc_stubs import live_pb2, live_pb2_grpc
-from app.services.analytics.core import db_row_to_snapshot
+from app.services.analytics.core import AnalyticsEngine, db_row_to_snapshot
+from app.services.analytics.processor import SnapshotProcessor
 from app.services.sessions import UserSession
 from app.state import (
+    alert_audit_log,
     alert_system,
+    analytics_executor,
     data_buffer,
     inference_engine,
+    inference_lock,
     manager,
     metrics,
     raw_snapshot_queue,
+    runtime,
     session_manager,
-    snapshot_processor,
     strategy_manager,
 )
 
 logger = logging.getLogger(__name__)
 
 
+def get_session_processor(session: UserSession) -> SnapshotProcessor:
+    """Return the session's own analytics processor, creating it on first use (FIX_PLAN P2-3).
+
+    Every session gets its own AnalyticsEngine (and its own C++ state key), so OFI deltas,
+    EWMA baselines, VPIN buckets, detector history and the KMeans regime model never mix
+    sessions. In LIVE mode each session's engine sees every live snapshot exactly once.
+    """
+    if session.analytics is None:
+        engine = AnalyticsEngine(audit_log=alert_audit_log, session_id=session.session_id)
+        session.analytics = SnapshotProcessor(
+            engine, runtime=runtime, session_id=session.session_id, max_failures=5
+        )
+    return session.analytics
+
+
+def _analyze_snapshot(processor: SnapshotProcessor, session_id: str, snapshot: dict):
+    """Blocking part of the per-snapshot pipeline. Runs in ``analytics_executor``."""
+    processed, processing_time, used_engine = processor.process(snapshot)
+    with inference_lock:
+        prediction = inference_engine.predict(session_id, snapshot)
+    return processed, processing_time, used_engine, prediction
+
+
+def release_session_analytics(session: UserSession):
+    """Free a session's analytics state (Python engine and its C++ state). Blocking (gRPC)."""
+    processor = session.detach_analytics()
+    if processor is not None:
+        processor.release()
+
+
+def reset_session_analytics(session: UserSession) -> None:
+    """Start the session's analytics from fresh state; safe to call from the event loop.
+
+    Use on a mode switch or teardown. The next snapshot creates a new engine; any snapshot
+    already in flight is dropped by the worker (generation check). The old C++ state is
+    released in the background; if an in-flight call re-creates it, the C++ server evicts it
+    after 15 idle minutes.
+    """
+    processor = session.detach_analytics()
+    if processor is not None:
+        try:
+            analytics_executor.submit(processor.release)
+        except RuntimeError:  # executor shut down
+            pass
+
+
 async def session_analytics_worker_async(session: UserSession):
     """
     Async analytics worker for a specific session.
-    Replaces threaded worker for better concurrency and resource efficiency.
+
+    The blocking work (C++ gRPC call, Python analytics, DeepLOB) runs in ``analytics_executor``;
+    the worker awaits each snapshot before taking the next, so a session's snapshots are
+    still processed one at a time and in order (FIX_PLAN P4-2). Strategies and custom alerts
+    stay on the event loop, as before, because the API mutates them there.
     """
     logger.info(f"Async analytics worker started for session {session.session_id}")
-    
-    consecutive_cpp_failures = 0
+    loop = asyncio.get_running_loop()
 
-    while session.is_active():
-        try:
-            # Non-blocking queue check
+    try:
+        while session.is_active():
             try:
-                snapshot = session.raw_snapshot_queue.get_nowait()
+                # Non-blocking queue check
+                try:
+                    snapshot = session.raw_snapshot_queue.get_nowait()
+                except queue.Empty:
+                    await asyncio.sleep(0.01)  # Yield control, 10ms sleep
+                    continue
+
+                if snapshot is None:
+                    continue
+
+                # Looked up per snapshot so reset_session_analytics takes effect immediately
+                processor = get_session_processor(session)
+                generation = session.analytics_generation
+                processed, processing_time, used_engine, prediction = await loop.run_in_executor(
+                    analytics_executor, _analyze_snapshot, processor, session.session_id, snapshot
+                )
+                if generation != session.analytics_generation or not session.is_active():
+                    continue  # analytics were reset (e.g. mode switch) while this snapshot was in flight
+                processed["engine"] = used_engine
+
+                # === MODEL PREDICTION ===
+                if prediction:
+                    processed['prediction'] = prediction
+
+                    # === STRATEGY ENGINE ===
+                    # Strategies read the processed features (ofi, vpin, spoofing_risk, ...).
+                    # They used to get the raw snapshot, which has none of them on the C++ path.
+                    strategy = strategy_manager.get_or_create(session.session_id)
+                    strategy_update = strategy.process_signal(prediction, processed)
+                    if strategy_update:
+                        processed['strategy'] = strategy_update
+
+                # === CUSTOM ALERTS ===
+                triggered_alerts = alert_system.evaluate(session.session_id, processed)
+                if triggered_alerts:
+                    processed['custom_alerts'] = triggered_alerts
+
+                # Also update global buffer for backward compatibility
+                data_buffer.append(processed)
+
+                session.processed_snapshot_queue.put((processed, processing_time))
+                metrics.record_engine_latency(used_engine.replace("_fallback", ""), processing_time)
+
             except queue.Empty:
-                await asyncio.sleep(0.01)  # Yield control, 10ms sleep
-                continue
-                
-            if snapshot is None:
-                continue
-
-            # Process using snapshot processor service
-            processed, processing_time, used_engine, consecutive_cpp_failures = snapshot_processor.process(
-                snapshot, consecutive_cpp_failures
-            )
-
-            processed["engine"] = used_engine
-            
-            # === MODEL PREDICTION ===
-            prediction = inference_engine.predict(session.session_id, snapshot)
-            if prediction:
-                processed['prediction'] = prediction
-                
-                # === STRATEGY ENGINE ===
-                # Get strategy for this session
-                strategy = strategy_manager.get_or_create(session.session_id)
-                strategy_update = strategy.process_signal(prediction, snapshot)
-                if strategy_update:
-                    processed['strategy'] = strategy_update
-            
-            # === CUSTOM ALERTS ===
-            triggered_alerts = alert_system.evaluate(session.session_id, processed)
-            if triggered_alerts:
-                processed['custom_alerts'] = triggered_alerts
-            
-            # Also update global buffer for backward compatibility
-            data_buffer.append(processed)
-            
-            session.processed_snapshot_queue.put((processed, processing_time))
-            metrics.record_engine_latency(used_engine.replace("_fallback", ""), processing_time)
-
-        except queue.Empty:
-            await asyncio.sleep(0.01)
-        except Exception as e:
-            metrics.record_error("session_analytics_worker_error")
-            logger.error(f"Session {session.session_id} async analytics error: {e}")
-            await asyncio.sleep(0.1)  # Back off on error
+                await asyncio.sleep(0.01)
+            except Exception as e:
+                metrics.record_error("session_analytics_worker_error")
+                logger.error(f"Session {session.session_id} async analytics error: {e}")
+                await asyncio.sleep(0.1)  # Back off on error
+    finally:
+        try:
+            await loop.run_in_executor(analytics_executor, release_session_analytics, session)
+        except Exception as e:  # executor shut down during app shutdown
+            logger.debug(f"Session {session.session_id}: analytics release skipped: {e}")
+            session.analytics = None
 
     logger.info(f"Async analytics worker stopped for session {session.session_id}")
 

@@ -25,6 +25,14 @@ class UserSession:
         
         # Session lifecycle flag for async workers
         self._running = True
+
+        # This session's analytics (SnapshotProcessor wrapping its own AnalyticsEngine).
+        # Created lazily by the analytics worker, released when the worker exits (FIX_PLAN P2-3).
+        # Reset it with app.services.pipeline.reset_session_analytics(session).
+        self.analytics = None
+        # Bumped on every analytics reset; the worker drops results computed under an older
+        # generation (a snapshot in flight while e.g. the mode switched).
+        self.analytics_generation = 0
         
         # Session-specific queues - LIVE MODE: Unlimited
         self.raw_snapshot_queue = queue.Queue(maxsize=0)  # Unlimited for LIVE mode
@@ -105,6 +113,16 @@ class UserSession:
             return True
         return False
     
+    def detach_analytics(self):
+        """Detach this session's analytics so the next snapshot starts from fresh state.
+
+        Returns the old processor (or None); the caller must release it
+        (``app.services.pipeline.reset_session_analytics`` does both).
+        """
+        processor, self.analytics = self.analytics, None
+        self.analytics_generation += 1
+        return processor
+
     def get_state(self) -> dict:
         """Get session state."""
         return {

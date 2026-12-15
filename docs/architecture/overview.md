@@ -59,27 +59,31 @@ and every LIVE session receives that symbol (FIX_PLAN P3-7). `/health` and `/met
 Every snapshot, whatever its source, follows the same path:
 
 1. **Feeder** puts raw snapshots on the session's `raw_snapshot_queue` (`app/services/pipeline.py`).
-2. **`session_analytics_worker_async`** takes each one off the queue and:
-   - computes features through `SnapshotProcessor`, which calls the C++ engine and falls back to the Python `AnalyticsEngine` after repeated failures;
+2. **`session_analytics_worker_async`** takes each one off the queue and, in a worker thread (`ANALYTICS_WORKERS`), one snapshot at a time:
+   - computes features through the session's own `SnapshotProcessor`: C++ core features plus the Python-only features, or the Python
+     `AnalyticsEngine` alone (fallback after repeated C++ failures);
    - appends the snapshot to the session's DeepLOB window and predicts once it holds 100 snapshots (`app/services/inference.py`);
-   - steps the session's `PortfolioEngine` (four strategies) (`app/services/strategy.py`);
+
+   then, on the event loop:
+   - steps the session's `PortfolioEngine` (four strategies) with the processed snapshot (`app/services/strategy.py`);
    - evaluates the session's custom alert rules (`app/services/alerts.py`); each rule fires at most once per `ALERT_COOLDOWN_SECONDS`.
 3. **`session_broadcast_loop`** sends `snapshot`, `trade_event` and `custom_alerts` messages to every open WebSocket of the session.
 
 ## Sessions and shared state
 
 - A **session** (`app/services/sessions.py`) is created by the first WebSocket connect for a `session_id` and belongs to the
-  user who opened it (`user_id`). It has its own mode, feeder task, queues, replay cursor, speed, buffer, strategy portfolio
-  and model window. Creation, the per-user cap, mode switches and teardown are in `app/services/session_lifecycle.py`.
+  user who opened it (`user_id`). It has its own mode, feeder task, queues, replay cursor, speed, buffer, strategy portfolio,
+  model window and **analytics engine** (Python engine plus its own state in the C++ engine). Creation, the per-user cap, mode
+  switches and teardown are in `app/services/session_lifecycle.py`. A mode switch also restarts the session's analytics from
+  fresh state, and the worker drops any snapshot that was still in flight from the old mode.
 - **Ownership:** HTTP routes that take a session id (`/replay/*`, `/sessions/{id}`, `/strategy/*`, `/mode`, `/alerts/rules*`,
   `/alerts/history/{id}`) look it up with `get_owned_session` and answer 404 for a missing or foreign session. Reports and
   strategy profiles are stored per user under `REPORTS_DIR/users/<user_id>/`.
 - **Limits:** a user holds at most `MAX_SESSIONS_PER_USER` sessions. Opening another ends their least recently active
   sessions that have no WebSocket; if all have one, the new socket is refused. Sessions with no WebSocket for
-  `SESSION_DETACHED_TTL_SECONDS` are ended by the cleanup task, which also frees their model and strategy state.
-- **Shared by every session** (`app/state.py`): the live ingestor symbol, the analytics engine instance and its C++ client, the
-  recent-snapshot buffer behind `/features` and `/anomalies`, and the metrics. Because the analytics engine is shared,
-  stateful features mix across sessions (FIX_PLAN P2-3).
+  `SESSION_DETACHED_TTL_SECONDS` are ended by the cleanup task, which also frees their model, strategy and analytics state.
+- **Shared by every session** (`app/state.py`): the live ingestor symbol, the C++ gRPC client, the recent-snapshot buffer behind
+  `/features` and `/anomalies`, the engine alert audit log behind `/alerts/history`, the analytics thread pool and the metrics.
 - The process-wide endpoints (`/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/*`, `/alerts/history`,
   `/alerts/stats`) still show data from every session (FIX_PLAN P3-8).
 
@@ -100,5 +104,4 @@ as user `0`. `SECRET_KEY` must be set; the app won't start with a missing or pla
 
 See [FIX_PLAN.md](../FIX_PLAN.md). Read these before relying on any output:
 - The training data and the replay database have scrambled price and volume columns (Phase 1).
-- `spoofing_risk` uses a 0–100 scale, but consumers treat it as 0–1 (P2-1).
-- The C++ and Python engines compute some features differently (P2-5).
+- The C++ engine is slower than the Python engine end to end on Docker Desktop (P2-10).

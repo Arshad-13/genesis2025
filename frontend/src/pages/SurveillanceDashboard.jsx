@@ -14,7 +14,7 @@ const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000
 
 const METRICS_OPTIONS = [
   { value: 'vpin', label: 'VPIN (Toxic Flow)' },
-  { value: 'spoofing_risk', label: 'Spoofing Risk' },
+  { value: 'spoofing_risk', label: 'Spoofing Risk (0-1)' },
   { value: 'volatility_10s', label: '10s Realized Volatility' },
   { value: 'spread', label: 'Spread size' },
   { value: 'gap_severity_score', label: 'Liquidity Gap Severity' }
