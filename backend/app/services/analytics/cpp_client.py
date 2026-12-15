@@ -15,24 +15,38 @@ class CppAnalyticsClient:
         if self.channel:
             self.channel.close()
 
-    def process_snapshot(self, snapshot: dict):
+    def process_snapshot(self, snapshot: dict, session_id: str = ""):
+        """Run the C++ core for one snapshot, using the engine state kept for ``session_id``.
+
+        Returns the core fields (the keys of ``analytics.core.CORE_FIELDS``) plus the C++
+        heuristic ``regime``/``regime_label``, its own ``anomalies`` and ``latency_ms``.
+        The backend feeds this to ``AnalyticsEngine.enrich`` (see SnapshotProcessor).
+        """
         def _to_price_levels(levels):
             return [
                 analytics_pb2.PriceLevel(price=float(p), volume=float(v))
                 for p, v in levels
             ]
 
-
         req = analytics_pb2.Snapshot(
             timestamp=str(snapshot["timestamp"]),
             bids=_to_price_levels(snapshot["bids"]),
             asks=_to_price_levels(snapshot["asks"]),
-            mid_price=float(snapshot["mid_price"])
+            mid_price=float(snapshot["mid_price"]),
+            session_id=session_id or "",
         )
 
         start = time.time()
         resp = self.stub.ProcessSnapshot(req, timeout=self.timeout)
         latency_ms = (time.time() - start) * 1000
+
+        spoofing = None
+        if resp.spoofing_detected:
+            spoofing = {
+                "side": resp.spoofing_side,
+                "volume_ratio": resp.spoofing_volume_ratio,
+                "price_level": resp.spoofing_price_level,
+            }
 
         return {
             "timestamp": resp.timestamp or snapshot.get("timestamp"),
@@ -55,6 +69,13 @@ class CppAnalyticsClient:
             "gap_count": resp.gap_count,
             "gap_severity_score": resp.gap_severity_score,
             "spoofing_risk": resp.spoofing_risk,
+            "volume_volatility": resp.volume_volatility,
+            "volatility": resp.volatility,
+            "spread_z": resp.spread_z,
+            "spread_std": resp.spread_std,
+            "prev_avg_spread": resp.prev_avg_spread,
+            "avg_l1_vol": resp.avg_l1_vol,
+            "spoofing": spoofing,
             "bids": snapshot.get("bids", []),  # Pass through original L2 data
             "asks": snapshot.get("asks", []),  # Pass through original L2 data
             "anomalies": [
@@ -68,3 +89,9 @@ class CppAnalyticsClient:
             "latency_ms": latency_ms
         }
 
+    def release_session(self, session_id: str) -> bool:
+        """Drop the C++ engine state kept for ``session_id``. Returns True if it existed."""
+        resp = self.stub.ReleaseSession(
+            analytics_pb2.SessionRef(session_id=session_id), timeout=self.timeout
+        )
+        return resp.released

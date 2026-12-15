@@ -41,6 +41,11 @@ class AnalyticsServiceStub(object):
                 request_serializer=analytics__pb2.Snapshot.SerializeToString,
                 response_deserializer=analytics__pb2.ProcessedSnapshot.FromString,
                 _registered_method=True)
+        self.ReleaseSession = channel.unary_unary(
+                '/analytics.AnalyticsService/ReleaseSession',
+                request_serializer=analytics__pb2.SessionRef.SerializeToString,
+                response_deserializer=analytics__pb2.ReleaseResponse.FromString,
+                _registered_method=True)
 
 
 class AnalyticsServiceServicer(object):
@@ -54,6 +59,13 @@ class AnalyticsServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ReleaseSession(self, request, context):
+        """Drop the engine state kept for a session_id (called when a backend session ends).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_AnalyticsServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -61,6 +73,11 @@ def add_AnalyticsServiceServicer_to_server(servicer, server):
                     servicer.ProcessSnapshot,
                     request_deserializer=analytics__pb2.Snapshot.FromString,
                     response_serializer=analytics__pb2.ProcessedSnapshot.SerializeToString,
+            ),
+            'ReleaseSession': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReleaseSession,
+                    request_deserializer=analytics__pb2.SessionRef.FromString,
+                    response_serializer=analytics__pb2.ReleaseResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -92,6 +109,33 @@ class AnalyticsService(object):
             '/analytics.AnalyticsService/ProcessSnapshot',
             analytics__pb2.Snapshot.SerializeToString,
             analytics__pb2.ProcessedSnapshot.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReleaseSession(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/analytics.AnalyticsService/ReleaseSession',
+            analytics__pb2.SessionRef.SerializeToString,
+            analytics__pb2.ReleaseResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -14,10 +14,14 @@ using grpc::Status;
 using analytics::AnalyticsService;
 using analytics::Snapshot;
 using analytics::ProcessedSnapshot;
+using analytics::ReleaseResponse;
+using analytics::SessionRef;
 
 class AnalyticsServiceImpl final : public AnalyticsService::Service {
 private:
-    AnalyticsEngine engine;
+    // One engine per backend session (Snapshot.session_id), so stateful features
+    // never mix streams (FIX_PLAN P2-3).
+    SessionRegistry registry;
 
 public:
     Status ProcessSnapshot(ServerContext* context,
@@ -36,7 +40,7 @@ public:
         */
 
         // Use real analytics engine
-        *response = engine.processSnapshot(*request);
+        *response = registry.get(request->session_id())->processSnapshot(*request);
         
         // Print individual fields instead of trying to print the entire message
         /*
@@ -47,6 +51,14 @@ public:
         std::cout << "=========================" << std::endl;
         */
         
+        return Status::OK;
+    }
+
+    Status ReleaseSession(ServerContext* context,
+                          const SessionRef* request,
+                          ReleaseResponse* response) override {
+        response->set_released(registry.release(request->session_id()));
+        response->set_active_sessions(static_cast<int>(registry.size()));
         return Status::OK;
     }
 };
