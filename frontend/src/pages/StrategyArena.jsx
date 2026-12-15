@@ -137,14 +137,17 @@ export default function StrategyArena() {
   const wsRef = useRef(null);
 
   useEffect(() => {
-    // Fetch configs
-    if (sessionId) {
+    if (!sessionId) return;
+
+    // Fetch configs once the WebSocket is open: the backend only serves sessions that exist
+    // and belong to the caller, and the session is created by the first WebSocket connect.
+    const fetchConfigs = () =>
       fetch(`${BACKEND_HTTP}/strategy/${sessionId}/config`, { credentials: 'include' })
         .then(r => r.json())
         .then(data => {
           if (data.config) setConfigs(data.config);
-        });
-    }
+        })
+        .catch(console.error);
 
     // Connect WebSocket with reconnection
     let reconnectAttempts = 0;
@@ -154,6 +157,8 @@ export default function StrategyArena() {
       const wsUrl = BACKEND_HTTP.replace(/^http/, "ws") + `/ws/${sessionId}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
+
+      ws.onopen = fetchConfigs;
 
       ws.onmessage = (event) => {
         try {
@@ -169,8 +174,9 @@ export default function StrategyArena() {
         }
       };
 
-      ws.onclose = () => {
-        if (reconnectAttempts < maxReconnectAttempts) {
+      ws.onclose = (event) => {
+        // 1008 = refused by the server (auth, session limit, not your session): don't retry.
+        if (event.code !== 1008 && reconnectAttempts < maxReconnectAttempts) {
           reconnectAttempts++;
           setTimeout(connect, 3000);
         }

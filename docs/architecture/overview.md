@@ -38,13 +38,21 @@ The two gRPC contracts live in [`proto/`](../../proto). Each service generates i
 
 ## Data modes
 
-The backend runs in one global mode, set with `POST /mode`:
+Each session has its own mode (`UserSession.mode`), set with `POST /mode` (body includes `session_id`) or, for a new
+session, with `/ws/{session_id}?mode=LIVE`. Switching one session doesn't affect anyone else's.
 
-| Mode | Source of snapshots | Started by |
+| Mode | Source of snapshots | Feeder |
 |---|---|---|
-| `REPLAY` (default) | `l2_orderbook` rows read in batches of `REPLAY_BATCH_SIZE`, paced by the session's speed | The session's first WebSocket connect |
-| `REPLAY`, session id containing `model-test` | `REPLAY_CSV_PATH` (the dataset CSV) | Same; used by the MarketPredict page |
-| `LIVE` | market-ingestor gRPC stream for the active symbol | `live_grpc_loop` and `live_data_dispatcher` in the app lifespan |
+| `REPLAY` (default) | `l2_orderbook` rows read in batches of `REPLAY_BATCH_SIZE`, paced by the session's speed | `session_replay_loop`, the session's `feeder_task`. It borrows a pooled DB connection only for each batch query |
+| `REPLAY`, session id containing `model-test` | `REPLAY_CSV_PATH` (the dataset CSV) | `session_csv_replay_loop`; used by the MarketPredict page |
+| `LIVE` | market-ingestor gRPC stream | none: `live_data_dispatcher` copies each ingestor snapshot to every session in LIVE mode. `live_grpc_loop` consumes while at least one session is LIVE |
+
+A mode switch (`app/services/session_lifecycle.py::set_session_mode`) cancels the session's feeder task, drains its queues,
+clears its buffers and DeepLOB window, then starts the feeder for the new mode, so replay and live data never mix.
+
+The ingestor streams **one symbol for the whole backend**: the most recent LIVE request sets it (`runtime.active_symbol`)
+and every LIVE session receives that symbol (FIX_PLAN P3-7). `/health` and `/metrics` report `mode` as a summary
+(`REPLAY`, `LIVE` or `MIXED`); `/metrics` also has `sessions_by_mode` and `live_symbol`.
 
 ## Snapshot path through the backend
 
@@ -60,19 +68,33 @@ Every snapshot, whatever its source, follows the same path:
 
 ## Sessions and shared state
 
-- A **session** (`app/services/sessions.py`) is created by the first WebSocket connect for a `session_id`. It has its own
-  queues, replay cursor, speed, buffer, strategy portfolio and model window.
-- **Shared by every session** (`app/state.py`): the global mode, the analytics engine instance and its C++ client, the
+- A **session** (`app/services/sessions.py`) is created by the first WebSocket connect for a `session_id` and belongs to the
+  user who opened it (`user_id`). It has its own mode, feeder task, queues, replay cursor, speed, buffer, strategy portfolio
+  and model window. Creation, the per-user cap, mode switches and teardown are in `app/services/session_lifecycle.py`.
+- **Ownership:** HTTP routes that take a session id (`/replay/*`, `/sessions/{id}`, `/strategy/*`, `/mode`, `/alerts/rules*`,
+  `/alerts/history/{id}`) look it up with `get_owned_session` and answer 404 for a missing or foreign session. Reports and
+  strategy profiles are stored per user under `REPORTS_DIR/users/<user_id>/`.
+- **Limits:** a user holds at most `MAX_SESSIONS_PER_USER` sessions. Opening another ends their least recently active
+  sessions that have no WebSocket; if all have one, the new socket is refused. Sessions with no WebSocket for
+  `SESSION_DETACHED_TTL_SECONDS` are ended by the cleanup task, which also frees their model and strategy state.
+- **Shared by every session** (`app/state.py`): the live ingestor symbol, the analytics engine instance and its C++ client, the
   recent-snapshot buffer behind `/features` and `/anomalies`, and the metrics. Because the analytics engine is shared,
   stateful features mix across sessions (FIX_PLAN P2-3).
-- Sessions aren't tied to user accounts yet (FIX_PLAN P3-2).
+- The process-wide endpoints (`/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/*`, `/alerts/history`,
+  `/alerts/stats`) still show data from every session (FIX_PLAN P3-8).
 
 ## Authentication
 
 JWT in an httpOnly `access_token` cookie (`app/api/auth.py`, `app/core/security.py`). One middleware in `app/main.py`
 handles CORS and authentication together. Every path except `PUBLIC_PATHS` (`/auth/login`, `/auth/register`, `/health`, the docs routes)
-needs the cookie. The WebSocket route isn't checked (FIX_PLAN P3-1). `SECRET_KEY` must be set; the app won't start
-with a missing or placeholder value.
+needs the cookie (or an `Authorization: Bearer` header). The middleware stores the token's user id on
+`request.state.user_id`; routes read it with `auth.get_current_user_id` (the signed JWT `sub`, no users-table lookup,
+FIX_PLAN P3-9).
+
+The WebSocket authenticates its own handshake with the same cookie (`app/api/websocket.py`) and closes with code 1008 if it's
+missing or invalid, if the browser `Origin` isn't an allowed frontend or the backend's own host, or if the session belongs
+to another user or the user is at the session cap. With `TEST_AUTH_BYPASS=true` (tests only), callers without a token act
+as user `0`. `SECRET_KEY` must be set; the app won't start with a missing or placeholder value.
 
 ## Known limitations
 

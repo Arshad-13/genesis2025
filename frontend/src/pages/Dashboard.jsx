@@ -47,9 +47,14 @@ export default function Dashboard() {
   // Mode Switching Logic
   // -------------------------------
   const switchMode = async (mode, symbol = null) => {
+    if (!sessionId) {
+      showToast("Session not initialized", "error");
+      return false;
+    }
     setIsModeLoading(true);
     try {
-      const payload = { mode };
+      // Mode is per session: only this session switches (backend FIX_PLAN P3-3).
+      const payload = { session_id: sessionId, mode };
       if (mode === "LIVE" && symbol) {
         payload.symbol = symbol;
       }
@@ -152,6 +157,9 @@ export default function Dashboard() {
 
           // Initial history payload
           if (message.type === "history") {
+            // The server tells us this session's mode (it survives page reloads).
+            if (message.mode) setCurrentMode(message.mode);
+            if (message.symbol) setSelectedSymbol(message.symbol);
             setData(message.data || []);
             if (message.data && message.data.length > 0) {
               setLatestSnapshot(message.data[message.data.length - 1]);
@@ -169,6 +177,12 @@ export default function Dashboard() {
 
       ws.onclose = (event) => {
         logger.info('Dashboard', 'Disconnected from session', event.code, event.reason);
+
+        // 1008 = refused by the server (not logged in, session limit, not your session): don't retry.
+        if (event.code === 1008) {
+          showToast(event.reason || "Connection refused by server", "error");
+          return;
+        }
 
         if (!intentionallyClosed && reconnectAttempts < maxReconnectAttempts) {
           reconnectAttempts++;

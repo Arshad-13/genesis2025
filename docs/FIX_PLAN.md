@@ -99,18 +99,31 @@ predictions, replay analytics and strategy P&L are not meaningful.
 
 ## Phase 3 — Security and multi-user isolation
 
-- [ ] **P3-1 The WebSocket is unauthenticated, and every session takes a DB connection.** `/ws/{session_id}` is public, and each
+- [x] ~~**P3-1 The WebSocket is unauthenticated, and every session takes a DB connection.** `/ws/{session_id}` is public, and each~~
   REPLAY session keeps a pooled connection for its whole life (`backend/app/services/pipeline.py:123`). The pool max is 10, so ten tabs exhaust the database.
   - Fix: require the auth cookie on the WebSocket handshake, and hold a connection only for each batch query, not the whole session. Cap sessions per user.
-- [ ] **P3-2 No ownership checks.** Any logged-in user can control any session id, read other users' strategies and download every report.
+  - ✅ **Done 2026-12-15:** the handshake needs the `access_token` cookie (or a Bearer header) and closes with 1008 when it's missing or invalid, when the browser `Origin` isn't an allowed frontend or the same host, or when the session id isn't `[A-Za-z0-9_-]{1,128}` (`app/api/websocket.py`). `TEST_AUTH_BYPASS` maps token-less callers to user 0. `session_replay_loop` borrows a pooled connection only around each batch query. `MAX_SESSIONS_PER_USER` (default 5): at the cap, the user's least recently active sessions with no open WebSocket are ended; if all are connected the new socket is refused with 1008. Sessions with no WebSocket for `SESSION_DETACHED_TTL_SECONDS` (default 1800) are ended by the cleanup task. Lifecycle code in `app/services/session_lifecycle.py`; tests in `backend/tests/test_access_control.py`.
+- [x] ~~**P3-2 No ownership checks.** Any logged-in user can control any session id, read other users' strategies and download every report.~~
   Fix: bind sessions and reports to `user.id` and check it in `app/api/{replay,sessions,strategy,reports}.py`.
-- [ ] **P3-3 `/mode` is global.** `backend/app/api/market.py:17-26`: one user switching to LIVE switches everyone.
+  - ✅ **Done 2026-12-15:** a session records its owner (the JWT `sub`) on WebSocket create. `/replay/*`, `/sessions*`, `/strategy/*`, `/mode`, `/alerts/rules*` and `/alerts/history/{session_id}` answer **404** (`{"status":"error",...}`) for a missing or foreign session, so other users' session ids don't leak; `GET /sessions` lists only the caller's. The middleware puts the user id on `request.state.user_id`, read by `auth.get_current_user_id` (no DB hit). Reports are written to `REPORTS_DIR/users/<user_id>/`; `/reports` and `/reports/download/*` only see that folder. **Older reports directly in `REPORTS_DIR` are orphaned**: no longer listed or served; move one into `users/<id>/` to hand it to that user.
+- [x] ~~**P3-3 `/mode` is global.** `backend/app/api/market.py:17-26`: one user switching to LIVE switches everyone.~~
   Fix: make mode a per-session setting, or restrict the switch to admins.
-- [ ] **P3-4 Path traversal in strategy profiles.** `backend/app/api/strategy.py:118-121` builds a file path from the user-supplied
+  - ✅ **Done 2026-12-15:** mode is `UserSession.mode`. `POST /mode` takes `session_id` (required; 400 without it) and only accepts `REPLAY`/`LIVE` (`SIMULATION`, which did nothing, is gone). `live_data_dispatcher` feeds only LIVE sessions and `live_grpc_loop` consumes while any session is LIVE. The ingestor still streams one symbol per process: **the most recent LIVE request sets it and every LIVE session receives it** (see P3-7). `runtime.mode` is now a summary (`REPLAY`/`LIVE`/`MIXED`) for `/health` and `/metrics`; `/metrics` adds `sessions_by_mode` and `live_symbol`. A new session can start LIVE with `/ws/{id}?mode=LIVE&symbol=...`. Frontend sends `session_id` and reads the mode back from the WebSocket `history` message.
+- [x] ~~**P3-4 Path traversal in strategy profiles.** `backend/app/api/strategy.py:118-121` builds a file path from the user-supplied~~
   `name`. Fix: validate it against `^[A-Za-z0-9_-]{1,64}$`, then resolve the path and confirm it stays inside `REPORTS_DIR`.
+  - ✅ **Done 2026-12-15:** names are validated against that regex (400 otherwise), and the resolved path must stay inside the user's profile folder and `REPORTS_DIR`. Profiles are per user: `REPORTS_DIR/users/<user_id>/profiles/strategy_profile_<name>.json`. Profiles saved before this sit in `REPORTS_DIR` and are no longer loadable (orphaned, like old reports).
 - [x] ~~**P3-5 Hard-coded DB credentials in scripts.** `backend/scripts/data/load_l2_data.py:7` and others.~~
   Fix: read them from env / `backend/.env`.
   - ✅ **Done 2026-12-15:** `load_l2_data.py` reads `DB_*` from env/`backend/.env`; the scripts with hard-coded URLs were removed.
+- [x] ~~**P3-6 Session ids weren't validated.** Any string became part of a report file name (`trades_<session_id>_<ts>.csv`), so a crafted id could write outside `REPORTS_DIR`.~~
+  - ✅ **Done 2026-12-15:** the WebSocket refuses ids outside `[A-Za-z0-9_-]{1,128}` (1008), `generate_trades_csv` re-checks the id, and report downloads must match `^trades_[A-Za-z0-9_-]{1,160}\.csv$` (400) inside the caller's folder (404 if absent).
+- [ ] **P3-7 One live symbol for the whole process.** `market_ingestor` streams a single symbol, so one user's LIVE symbol change switches every LIVE session.
+  Fix: let the ingestor stream several symbols and tag snapshots, then have `live_data_dispatcher` route by `session.symbol`.
+- [ ] **P3-8 Process-wide data endpoints show every session's data.** `/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/correlations`,
+  `/alerts/history` and `/alerts/stats` read the shared `data_buffer` or analytics engine, so any user sees data from other users' sessions.
+  Fix: serve them per session (with the P3-2 ownership check) once the engine is per session (P2-3).
+- [ ] **P3-9 Deleted users keep access until their token expires.** `get_current_user_id` trusts the signed JWT `sub` without a users-table lookup.
+  Fix: short token lifetime plus refresh, or a cheap cached user lookup.
 
 ---
 
@@ -122,8 +135,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
   - Fix: `disconnect` should remove only the exact socket object that's closing. Clean up inference state only when the session ends, not on every socket close.
 - [ ] **P4-2 Blocking work runs on the event loop.** The synchronous gRPC call, the torch forward and backward pass, and sklearn KMeans run inside async
   tasks, so one slow session stalls all of them. Fix: `await asyncio.to_thread(...)` or a bounded executor.
-- [ ] **P4-3 Switching REPLAY→LIVE leaves replay loops running.** A session can then receive 2023 replay prices mixed with live ones.
+- [x] ~~**P4-3 Switching REPLAY→LIVE leaves replay loops running.** A session can then receive 2023 replay prices mixed with live ones.~~
   Fix: on a mode change, stop or restart each session's feeder task.
+  - ✅ **Done 2026-12-15:** each session keeps its feeder in `UserSession.feeder_task`. `session_lifecycle.set_session_mode` cancels and awaits it, drains the session's raw and processed queues, clears its buffers and DeepLOB window, then starts the DB/CSV replay feeder (REPLAY) or none (LIVE, fed by the dispatcher). Session teardown cancels it too. Covered by `test_switch_to_live_stops_replay_feeder_and_back` and `test_set_session_mode_cancels_feeder_and_drains_queues`.
 - [ ] **P4-4 Saved alert rules are lost on restart.** `AlertSystem.load_rules_for_session` (`backend/app/services/alerts.py:17`)
   is never called. Fix: call it when a session is created.
 - [ ] **P4-5 A thread is spawned for every triggered alert.** `alerts.py:144` starts a `threading.Thread` for each DB write, on every snapshot,
@@ -137,6 +151,8 @@ predictions, replay analytics and strategy P&L are not meaningful.
 - [ ] **P4-9 `/health` ignores the database.** `backend/app/api/monitoring.py:33-40` computes `db_healthy` but never uses it,
   so the endpoint reports `healthy` when the database is down. It also only checks the asyncpg pool when the SQLAlchemy engine exists.
   Fix: include the DB status in `is_healthy` and `issues`, and return HTTP 503 when the service is degraded so load balancers react.
+- [ ] **P4-14 `/health` reports only a mode summary.** Mode is per session now (P3-3); `/health` shows `mode` as `REPLAY`/`LIVE`/`MIXED`.
+  `/metrics` has the per-mode counts (`sessions_by_mode`); add them to `/health` too when it is next reworked (P4-9).
 
 ---
 

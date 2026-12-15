@@ -1,10 +1,19 @@
-"""Trade-report listing and CSV download (files written by app.services.reports)."""
+"""Trade-report listing and CSV download (files written by app.services.reports).
+
+Both routes see only the caller's folder, ``REPORTS_DIR/users/<user_id>/`` (P3-2). Legacy files
+directly in REPORTS_DIR are not listed or served.
+"""
 import logging
 import os
+import re
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
 
-from app.config import REPORTS_DIR
+from app.api.auth import get_current_user_id
+from app.services.reports import user_reports_dir
+
+REPORT_FILENAME_RE = re.compile(r"^trades_[A-Za-z0-9_-]{1,160}\.csv$")
 
 router = APIRouter(tags=["Reports"])
 logger = logging.getLogger(__name__)
@@ -12,13 +21,13 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/reports")
-async def list_reports():
-    """List all generated CSV reports with parsed statistics"""
+async def list_reports(user_id: int = Depends(get_current_user_id)):
+    """List the caller's generated CSV reports with parsed statistics"""
     import os
     import csv
     from datetime import datetime
     
-    reports_dir = str(REPORTS_DIR)
+    reports_dir = str(user_reports_dir(user_id))
     reports = []
     
     try:
@@ -114,21 +123,21 @@ async def list_reports():
         return {"reports": [], "error": str(e)}
     
 @router.get("/reports/download/{filename}")
-async def download_report(filename: str):
-    """Download a specific CSV report"""
+async def download_report(filename: str, user_id: int = Depends(get_current_user_id)):
+    """Download one of the caller's CSV reports (404 for anyone else's)"""
     from fastapi.responses import FileResponse
     
     # Security: only allow CSV files with expected naming pattern
-    if not filename.endswith('.csv') or not filename.startswith('trades_'):
-        return {"error": "Invalid filename"}
+    if not REPORT_FILENAME_RE.match(filename):
+        return JSONResponse(status_code=400, content={"status": "error", "error": "Invalid filename"})
     
-    reports_dir = os.path.realpath(str(REPORTS_DIR))
-    filepath = os.path.realpath(os.path.join(str(REPORTS_DIR), filename))
+    reports_dir = os.path.realpath(str(user_reports_dir(user_id)))
+    filepath = os.path.realpath(os.path.join(reports_dir, filename))
     if not filepath.startswith(reports_dir + os.sep):
-        return {"error": "Invalid filename"}
+        return JSONResponse(status_code=400, content={"status": "error", "error": "Invalid filename"})
     
-    if not os.path.exists(filepath):
-        return {"error": "File not found"}
+    if not os.path.isfile(filepath):
+        return JSONResponse(status_code=404, content={"status": "error", "error": "File not found"})
     
     return FileResponse(
         path=filepath,

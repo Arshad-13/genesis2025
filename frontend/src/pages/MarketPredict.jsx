@@ -6,6 +6,7 @@ import {
 import DashboardLayout from '../layout/DashboardLayout';
 import { TradingViewChart } from '../components/TradingViewChart';
 import logger from '../utils/logger';
+import { useAuth } from '../contexts/AuthContext';
 
 // --- STYLES CONSTANTS ---
 const ORBITRON = "'Orbitron', monospace";
@@ -117,6 +118,7 @@ const MarketPredict = () => {
     const bufferRef = useRef([]);
     const wsRef = useRef(null);
     const sessionIdRef = useRef("model-test-" + Math.random().toString(36).substr(2, 9));
+    const { sessionId: mainSessionId } = useAuth();
 
     // WEBSOCKET LOGIC
     useEffect(() => {
@@ -124,16 +126,19 @@ const MarketPredict = () => {
         const BACKEND_HTTP = import.meta.env.VITE_BACKEND_HTTP || "http://localhost:8000";
         let isMounted = true;
         let interval = null;
+        // Data mode is per session. This page opens its own session, so start it in the mode
+        // the user picked on the Dashboard (their main session), defaulting to REPLAY.
+        let initialMode = "REPLAY";
 
         const connect = () => {
             if (!isMounted) return;
-            const ws = new WebSocket(`${BACKEND_WS}/${sessionIdRef.current}`);
+            const ws = new WebSocket(`${BACKEND_WS}/${sessionIdRef.current}?mode=${initialMode}`);
             wsRef.current = ws;
 
             ws.onopen = () => {
                 setStatus(s => ({ ...s, connected: true }));
                 fetch(`${BACKEND_HTTP}/replay/${sessionIdRef.current}/start`, { method: 'POST', credentials: 'include' }).catch(console.error);
-                fetch(`${BACKEND_HTTP}/metrics`, { credentials: 'include' }).then(r => r.json()).then(d => setMode(d.mode || "UNKNOWN")).catch(console.error);
+                fetch(`${BACKEND_HTTP}/replay/${sessionIdRef.current}/state`, { credentials: 'include' }).then(r => r.json()).then(d => setMode(d.mode || "UNKNOWN")).catch(console.error);
             };
 
             ws.onmessage = (e) => {
@@ -168,10 +173,21 @@ const MarketPredict = () => {
                 }
             };
 
-            ws.onclose = () => { if (isMounted) { setStatus(s => ({ ...s, connected: false })); setTimeout(connect, 2000); } };
+            ws.onclose = (e) => {
+                if (!isMounted) return;
+                setStatus(s => ({ ...s, connected: false }));
+                // 1008 = refused by the server (auth, session limit): don't retry.
+                if (e.code !== 1008) setTimeout(connect, 2000);
+            };
         };
 
-        connect();
+        const mainSessionState = mainSessionId
+            ? fetch(`${BACKEND_HTTP}/replay/${mainSessionId}/state`, { credentials: 'include' })
+                .then(r => (r.ok ? r.json() : {}))
+                .then(d => { if (d.mode === "LIVE") initialMode = "LIVE"; })
+                .catch(() => {})
+            : Promise.resolve();
+        mainSessionState.finally(connect);
 
         interval = setInterval(() => {
             if (bufferRef.current.length > 0) {

@@ -45,3 +45,19 @@ MAX_BUFFER_SIZE = int(os.getenv("MAX_BUFFER_SIZE", "100"))
 RAW_QUEUE_SIZE = int(os.getenv("RAW_QUEUE_SIZE", "2000"))
 REPLAY_BATCH_SIZE = int(os.getenv("REPLAY_BATCH_SIZE", "500"))
 BACKPRESSURE_THRESHOLD = int(os.getenv("BACKPRESSURE_THRESHOLD", "1500"))  # 75% of queue size
+
+# --------------------------------------------------
+# Sessions and access control (FIX_PLAN P3-1 / P3-2)
+# --------------------------------------------------
+# Most sessions one user may hold at once. When a user opens a new session at the cap, their
+# least recently active sessions that have no open WebSocket are ended to make room; if every
+# session still has a socket, the new WebSocket is closed with code 1008.
+MAX_SESSIONS_PER_USER = int(os.getenv("MAX_SESSIONS_PER_USER", "5"))
+# A session with no open WebSocket for this long is ended by the periodic cleanup task.
+SESSION_DETACHED_TTL_SECONDS = int(os.getenv("SESSION_DETACHED_TTL_SECONDS", "1800"))
+# Browser origins allowed to call the API (CORS) and to open the WebSocket.
+ALLOWED_ORIGINS = {
+    os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/"),
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+}

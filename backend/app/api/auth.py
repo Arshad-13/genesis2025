@@ -1,4 +1,10 @@
-"""Authentication routes (/auth/*): register, login, logout, me. JWT is stored in an httpOnly cookie."""
+"""Authentication routes (/auth/*): register, login, logout, me. JWT is stored in an httpOnly cookie.
+
+Also the identity helpers other routes use: ``get_current_user_id`` (dependency) and
+``resolve_user_id`` (shared by the HTTP middleware and the WebSocket handshake).
+"""
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -41,6 +47,67 @@ def _verify_token(token: str) -> dict | None:
     if payload is None or payload.get("sub") is None:
         return None
     return payload
+
+
+# User id used for requests and WebSockets without a token while TEST_AUTH_BYPASS=true.
+# Real user ids start at 1, so 0 never collides with an account.
+BYPASS_USER_ID = 0
+
+
+def auth_bypass_enabled() -> bool:
+    """True only in the test suite (TEST_AUTH_BYPASS=true). Read at call time so tests can toggle it."""
+    return os.getenv("TEST_AUTH_BYPASS", "").lower() == "true"
+
+
+def token_from(cookies, headers) -> str | None:
+    """The JWT from the access_token cookie, or from an `Authorization: Bearer` header."""
+    token = cookies.get(TOKEN_COOKIE_KEY)
+    if not token:
+        auth_header = headers.get("authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    return token or None
+
+
+def user_id_from_token(token: str | None) -> int | None:
+    """The integer user id (`sub` claim) of a valid token, else None."""
+    if not token:
+        return None
+    payload = _verify_token(token)
+    if payload is None:
+        return None
+    try:
+        return int(payload["sub"])
+    except (ValueError, TypeError):
+        return None
+
+
+def resolve_user_id(cookies, headers) -> int | None:
+    """User id for a request or WebSocket handshake.
+
+    A valid token always wins. Without one, the test bypass maps to BYPASS_USER_ID; otherwise None.
+    """
+    user_id = user_id_from_token(token_from(cookies, headers))
+    if user_id is None and auth_bypass_enabled():
+        return BYPASS_USER_ID
+    return user_id
+
+
+def get_current_user_id(request: Request) -> int:
+    """Dependency: the caller's user id, taken from the JWT the middleware already verified.
+
+    Uses the token's `sub` claim and does not hit the users table, so it also works without
+    DATABASE_URL (the test suite). Raises 401 when the token has no integer `sub`.
+    """
+    user_id = getattr(request.state, "user_id", None)
+    if user_id is None:
+        user_id = resolve_user_id(request.cookies, request.headers)
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication credentials"
+        )
+    return user_id
 
 
 async def get_current_user(

@@ -10,13 +10,13 @@ backend/
 ├── app/
 │   ├── main.py              FastAPI app, lifespan, CORS+auth middleware, router registration
 │   ├── config.py            Env settings and filesystem paths (REPORTS_DIR, REPLAY_CSV_PATH, ML_DIR_CANDIDATES, …)
-│   ├── state.py             Process-wide singletons + RuntimeState (mode, active symbol, engine, C++ client)
+│   ├── state.py             Process-wide singletons + RuntimeState (live symbol, engine, C++ client; mode summary)
 │   ├── api/                 One APIRouter per area; see docs/reference/api.md
 │   │   ├── auth.py            /auth/*: register, login (sets cookie), logout, me
-│   │   ├── websocket.py       /ws/{session_id}: creates session, starts its pipeline tasks
+│   │   ├── websocket.py       /ws/{session_id}: authenticates the handshake, creates/attaches the caller's session
 │   │   ├── replay.py          /replay/{session_id}/*: start/pause/resume/stop/speed/goback/seek/state/metadata
 │   │   ├── sessions.py        /sessions
-│   │   ├── market.py          /mode, /features, /snapshot/latest
+│   │   ├── market.py          /mode (per session), /features, /snapshot/latest
 │   │   ├── strategy.py        /strategy/*: start/stop/reset, config, profiles
 │   │   ├── reports.py         /reports, /reports/download/{filename}
 │   │   ├── anomalies.py       /anomalies, /anomalies/<type>, /anomalies/summary
@@ -71,9 +71,10 @@ backend/
 1. Create the SQLAlchemy tables if `DATABASE_URL` is set.
 2. Unless `TEST_AUTH_BYPASS=true` (the test suite), initialise the asyncpg pool and connect to the C++ engine
    (`initialize_cpp_engine`; uses the Python engine if `USE_CPP_ENGINE=false` or the connection fails).
-3. Start `live_data_dispatcher` and `live_grpc_loop` (consumes the ingestor while `mode == LIVE`).
-4. Start a cleanup task that deletes inactive sessions, with their model and strategy state, every 5 minutes.
-5. On shutdown: cancel the cleanup task, close the DB pool and release the model.
+3. Start `live_data_dispatcher` and `live_grpc_loop` (consumes the ingestor while any session is LIVE).
+4. Start a cleanup task that, every 5 minutes, ends inactive sessions and sessions with no WebSocket for
+   `SESSION_DETACHED_TTL_SECONDS`, with their feeder, model and strategy state (`session_lifecycle.cleanup_stale_sessions`).
+5. On shutdown: cancel the cleanup task, end every session, close the DB pool and release the model.
 
 Import order matters: `app.main` configures logging before importing `app.state`, because the model loader logs while it initialises.
 

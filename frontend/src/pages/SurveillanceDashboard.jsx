@@ -42,20 +42,24 @@ export default function SurveillanceDashboard() {
 
   useEffect(() => {
     if (!sessionId) return;
-    
-    // Fetch active rules
-    fetch(`${BACKEND_HTTP}/alerts/rules/${sessionId}`, { credentials: 'include' })
-      .then(r => r.json())
-      .then(data => {
-        if (data.rules) setRules(data.rules);
-      });
 
-    // Fetch alert history
-    fetch(`${BACKEND_HTTP}/alerts/history/${sessionId}`, { credentials: 'include' })
-      .then(r => r.json())
-      .then(data => {
-        if (data.history) setAlertsHistory(data.history);
-      });
+    // Fetch rules and history once the WebSocket is open: the backend only serves sessions that
+    // exist and belong to the caller, and the session is created by the first WebSocket connect.
+    const fetchRulesAndHistory = () => {
+      fetch(`${BACKEND_HTTP}/alerts/rules/${sessionId}`, { credentials: 'include' })
+        .then(r => r.json())
+        .then(data => {
+          if (data.rules) setRules(data.rules);
+        })
+        .catch(console.error);
+
+      fetch(`${BACKEND_HTTP}/alerts/history/${sessionId}`, { credentials: 'include' })
+        .then(r => r.json())
+        .then(data => {
+          if (data.history) setAlertsHistory(data.history);
+        })
+        .catch(console.error);
+    };
 
     // Connect WebSocket with reconnection
     let reconnectAttempts = 0;
@@ -65,6 +69,8 @@ export default function SurveillanceDashboard() {
       const wsUrl = BACKEND_HTTP.replace(/^http/, "ws") + `/ws/${sessionId}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
+
+      ws.onopen = fetchRulesAndHistory;
 
       ws.onmessage = (event) => {
         try {
@@ -83,8 +89,9 @@ export default function SurveillanceDashboard() {
         }
       };
 
-      ws.onclose = () => {
-        if (reconnectAttempts < maxReconnectAttempts) {
+      ws.onclose = (event) => {
+        // 1008 = refused by the server (auth, session limit, not your session): don't retry.
+        if (event.code !== 1008 && reconnectAttempts < maxReconnectAttempts) {
           reconnectAttempts++;
           setTimeout(connect, 3000);
         }

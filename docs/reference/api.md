@@ -4,16 +4,21 @@ All 59 HTTP and WebSocket routes the backend serves. Each row comes from the rou
 docstring. When you add or change a route, give it a docstring and update this table.
 
 - **Base URL:** `http://localhost:8000`. Swagger UI is at `/docs` and the schema at `/openapi.json`.
-- **Auth:** every route not marked *public* needs the `access_token` httpOnly cookie that `POST /auth/login` sets.
-  Without it the middleware in `backend/app/main.py` returns `401`. Browsers must send credentials
-  (`fetch(..., {credentials: "include"})`).
+- **Auth:** every route not marked *public* needs the `access_token` httpOnly cookie that `POST /auth/login` sets
+  (an `Authorization: Bearer <jwt>` header also works). Without it the middleware in `backend/app/main.py` returns `401`.
+  Browsers must send credentials (`fetch(..., {credentials: "include"})`). The WebSocket checks the same cookie on its
+  handshake; see [WebSocket protocol](#websocket-protocol).
 - **CORS:** only `FRONTEND_URL`, `http://localhost:5173` and `http://127.0.0.1:5173` are allowed, with credentials.
 - **Rate limit:** 100 requests per minute per client IP (slowapi).
 - **Errors:** many handlers return `200` with `{"status": "error", "message": ...}` rather than an HTTP error code.
   Check the `status` field.
-- **Sessions:** a `session_id` is created by the first WebSocket connect to `/ws/{session_id}`. Every `/replay/*`,
-  `/strategy/{session_id}/*` and `/alerts/*/{session_id}` call needs that session to exist. Sessions aren't tied to a user yet
-  (FIX_PLAN P3-2).
+- **Sessions and ownership:** a session is created by the first WebSocket connect to `/ws/{session_id}` and belongs to
+  the user who opened it. `/replay/*`, `/sessions/{session_id}`, `/strategy/*`, `POST /mode`, `/alerts/rules*` and
+  `/alerts/history/{session_id}` answer **`404`** with `{"status": "error", "message": "Session not found"}` when the
+  session doesn't exist **or belongs to another user** (the two cases look the same on purpose). `GET /sessions` lists only
+  the caller's sessions. Session ids must match `[A-Za-z0-9_-]{1,128}`.
+- **Per-user files:** reports and strategy profiles live in `REPORTS_DIR/users/<user_id>/`. `/reports` lists and serves only
+  the caller's files. Files written before 2026-12-15 directly in `REPORTS_DIR` are not listed or served.
 
 ## Market
 
@@ -22,8 +27,13 @@ Source: `backend/app/api/market.py`
 | Method | Path | Description |
 |---|---|---|
 | GET | `/features` | Return the process-wide buffer of recent processed snapshots (all sessions) |
-| POST | `/mode` | Switch the global data mode (REPLAY | LIVE | SIMULATION). LIVE also tells the ingestor which symbol to stream. Global for all users (see FIX_PLAN P3-3) |
+| POST | `/mode` | Switch one of the caller's sessions between REPLAY and LIVE (body: `session_id`, `mode`, `symbol?`, `source?`) |
 | GET | `/snapshot/latest` | Return the most recent processed snapshot, or {} if none |
+
+`POST /mode` body: `{"session_id": "...", "mode": "REPLAY" | "LIVE", "symbol": "ETHUSDT"?, "source": "BINANCE"?}`.
+`400` without `session_id`, for another mode or for a symbol outside `[A-Z0-9]{2,20}`; `404` for a missing or foreign session.
+LIVE without `symbol` keeps the symbol already streaming (else `BTCUSDT`). Response:
+`{"status": "success", "session_id", "mode", "symbol", "source"}`. `SIMULATION` is no longer accepted.
 
 ## WebSocket
 
@@ -31,7 +41,7 @@ Source: `backend/app/api/websocket.py`
 
 | Method | Path | Description |
 |---|---|---|
-| WS | `/ws/{session_id}` | WebSocket endpoint with session support |
+| WS | `/ws/{session_id}` | Stream a session's snapshots. Needs the access_token cookie; closes with 1008 if refused |
 
 ## Replay
 
@@ -55,8 +65,8 @@ Source: `backend/app/api/sessions.py`
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/sessions` | Get all active sessions |
-| DELETE | `/sessions/{session_id}` | Delete a specific session and cleanup resources |
+| GET | `/sessions` | List the caller's sessions (counts plus each session's state) |
+| DELETE | `/sessions/{session_id}` | Delete one of the caller's sessions: stop its feeder and workers, free model and strategy state |
 
 ## Strategy
 
@@ -64,12 +74,12 @@ Source: `backend/app/api/strategy.py`
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/strategy/reset` | Reset strategy for default session (backward compatibility) |
-| POST | `/strategy/start` | Start strategy for default session (backward compatibility) |
-| POST | `/strategy/stop` | Stop strategy for default session (backward compatibility) |
+| POST | `/strategy/reset` | Reset strategy for the caller's most recent session (backward compatibility) |
+| POST | `/strategy/start` | Start strategy for the caller's most recent session (backward compatibility) |
+| POST | `/strategy/stop` | Stop strategy for the caller's most recent session (backward compatibility) |
 | GET | `/strategy/{session_id}/config` | Return every strategy's current parameters for a session |
 | POST | `/strategy/{session_id}/config` | Update per-strategy parameters (body: {strategy_name: {param: value}}) |
-| POST | `/strategy/{session_id}/profile` | Save or load a named strategy-parameter profile (body: {"action": "save"|"load", "name": ...}). Name is not validated yet (see FIX_PLAN P3-4) |
+| POST | `/strategy/{session_id}/profile` | Save or load one of the caller's strategy-parameter profiles (body: {"action": "save"\|"load", "name": [A-Za-z0-9_-]{1,64}}). Bad name → `400` |
 | POST | `/strategy/{session_id}/reset` | Reset the paper trading strategy for a session |
 | POST | `/strategy/{session_id}/start` | Start the paper trading strategy for a session |
 | POST | `/strategy/{session_id}/stop` | Stop the paper trading strategy for a session and generate CSV report |
@@ -80,8 +90,8 @@ Source: `backend/app/api/reports.py`
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/reports` | List all generated CSV reports with parsed statistics |
-| GET | `/reports/download/{filename}` | Download a specific CSV report |
+| GET | `/reports` | List the caller's generated CSV reports with parsed statistics |
+| GET | `/reports/download/{filename}` | Download one of the caller's CSV reports (`400` bad name, `404` absent or someone else's) |
 
 ## Anomalies
 
@@ -107,7 +117,7 @@ Source: `backend/app/api/alerts.py`
 |---|---|---|
 | GET | `/alerts/history` | Get alert audit log with optional limit |
 | GET | `/alerts/history/{session_id}` | Return a session's triggered custom-alert history |
-| POST | `/alerts/rules` | Create a custom threshold rule (body: session_id, metric_name, operator, threshold_value) |
+| POST | `/alerts/rules` | Create a custom threshold rule on one of the caller's sessions (body: session_id, metric_name, operator, threshold_value) |
 | DELETE | `/alerts/rules/{session_id}` | Delete all custom alert rules for a session |
 | GET | `/alerts/rules/{session_id}` | List a session's custom alert rules |
 | GET | `/alerts/stats` | Get alert statistics and counts |
@@ -162,16 +172,30 @@ Source: `backend/app/api/auth.py`
 
 `ws://localhost:8000/ws/{session_id}` (source: `backend/app/api/websocket.py`, `backend/app/services/pipeline.py`)
 
-On the first connection for a `session_id`, the server creates the session and starts its tasks:
-- **REPLAY mode:** `session_replay_loop` streams rows from `l2_orderbook` in TimescaleDB.
+**Handshake.** The server reads the `access_token` cookie (browsers send it on the WebSocket handshake; non-browser
+clients may send `Authorization: Bearer <jwt>`). It closes the socket with code **1008** (policy violation) and a reason when:
+the token is missing or invalid; the browser `Origin` is neither an allowed frontend (`FRONTEND_URL`, `localhost:5173`,
+`127.0.0.1:5173`) nor the backend's own host; the session id isn't `[A-Za-z0-9_-]{1,128}`; the session belongs to another
+user; or the user is at `MAX_SESSIONS_PER_USER` and every one of their sessions has an open socket (detached sessions are
+ended to make room). Clients shouldn't auto-reconnect after a 1008.
+
+On the first connection for a `session_id`, the server creates the session for the caller and starts its tasks. The
+session starts in REPLAY unless the URL has `?mode=LIVE` (optionally `&symbol=ETHUSDT`); later connects ignore the query.
+The mode is per session and changes only through `POST /mode`:
+- **REPLAY mode:** `session_replay_loop` streams rows from `l2_orderbook` in TimescaleDB, holding a pooled connection only while it fetches each batch.
 - **REPLAY mode, session id containing `model-test`:** `session_csv_replay_loop` streams `REPLAY_CSV_PATH` instead. This is what the MarketPredict page uses.
-- **LIVE mode:** the session receives the ingestor feed through `live_data_dispatcher`.
+- **LIVE mode:** no feeder task; the session receives the ingestor feed through `live_data_dispatcher`. The ingestor streams
+  one symbol for the whole backend: the most recent LIVE request (`POST /mode` or `?mode=LIVE`) sets it and every LIVE
+  session receives it (FIX_PLAN P3-7).
+
+Switching mode cancels the session's feeder, drops its queued snapshots and clears its buffer and DeepLOB window, so replay
+and live data never mix.
 
 The client doesn't need to send anything. Text it does send is logged and ignored.
 
 | Server → client `type` | When | Payload |
 |---|---|---|
-| `history` | Once, on connect | `data`: list of the session's buffered processed snapshots; `session_id` |
+| `history` | Once, on connect | `data`: list of the session's buffered processed snapshots; `session_id`; `mode` (`REPLAY`/`LIVE`); `symbol` (LIVE only) |
 | `snapshot` | Every processed snapshot | The processed snapshot's fields at the top level (see below) |
 | `trade_event` | A strategy opened or closed a position | `data`: the trade event |
 | `custom_alerts` | One or more user alert rules fired | `data`: list of triggered alerts |

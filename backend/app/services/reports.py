@@ -1,13 +1,27 @@
-"""Trade-report generation: writes per-session CSVs to REPORTS_DIR and optionally uploads to S3."""
+"""Trade-report generation: writes per-session CSVs under REPORTS_DIR and optionally uploads to S3.
+
+Reports are stored per user (FIX_PLAN P3-2): ``REPORTS_DIR/users/<user_id>/trades_<session>_<ts>.csv``.
+Files written before that change sit directly in ``REPORTS_DIR``; the API no longer lists or
+serves them (they're orphaned: move one into a user's folder to give it to that user).
+"""
 import csv
 import os
+import re
 from datetime import datetime
+from pathlib import Path
 from typing import List, Dict, Optional
 import logging
 
 from app.config import REPORTS_DIR
 
 logger = logging.getLogger(__name__)
+
+_SAFE_SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def user_reports_dir(user_id: int) -> Path:
+    """The folder holding one user's reports and strategy profiles."""
+    return Path(REPORTS_DIR) / "users" / str(int(user_id))
 
 try:
     import boto3
@@ -42,13 +56,16 @@ class CSVReportService:
             self.s3_client = None
     
     def generate_trades_csv(self, session_id: str, trades: List[Dict], strategy_stats: Dict, user_id: Optional[int] = None) -> Dict:
-        """Generate CSV report from trades data"""
+        """Generate CSV report from trades data (in the user's folder when ``user_id`` is given)."""
+        if not _SAFE_SESSION_ID.match(session_id or ""):
+            raise ValueError(f"Unsafe session id for a report file name: {session_id!r}")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"trades_{session_id}_{timestamp}.csv"
-        local_path = os.path.join(self.reports_dir, filename)
+        target_dir = str(user_reports_dir(user_id)) if user_id is not None else self.reports_dir
+        local_path = os.path.join(target_dir, filename)
         
         # Ensure reports directory exists
-        os.makedirs(self.reports_dir, exist_ok=True)
+        os.makedirs(target_dir, exist_ok=True)
         
         # Calculate summary stats
         total_trades = len(trades)
@@ -82,7 +99,8 @@ class CSVReportService:
             s3_url = None
             if self.s3_client and self.bucket_name:
                 try:
-                    s3_key = f"trading-reports/{filename}"
+                    s3_key = (f"trading-reports/{int(user_id)}/{filename}" if user_id is not None
+                              else f"trading-reports/{filename}")
                     self.s3_client.upload_file(local_path, self.bucket_name, s3_key)
                     s3_url = f"https://{self.bucket_name}.s3.amazonaws.com/{s3_key}"
                     logger.info(f"CSV uploaded to S3: {s3_url}")
