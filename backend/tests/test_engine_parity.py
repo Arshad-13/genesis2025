@@ -112,12 +112,14 @@ def test_cpp_defaults_on_empty_book_recorded():
     from app.services.analytics.cpp_client import CppAnalyticsClient
     host, port = addr.rsplit(":", 1)
     client = CppAnalyticsClient(host=host, port=int(port), timeout_ms=2000)
+    key = f"empty-{uuid.uuid4().hex[:6]}"
     try:
         out = client.process_snapshot({"timestamp": "t", "bids": [], "asks": [], "mid_price": 100.0},
-                                      session_id=f"empty-{uuid.uuid4().hex[:6]}")
+                                      session_id=key)
         assert out["obi"] == 0.0
         assert out["spoofing_risk"] == 0.0
     finally:
+        client.release_session(key)
         client.close()
 
 
@@ -170,8 +172,8 @@ def test_hybrid_processor_matches_python_processor_live():
 
     host, port = addr.rsplit(":", 1)
     client = CppAnalyticsClient(host=host, port=int(port), timeout_ms=2000)
+    hybrid = SnapshotProcessor(AnalyticsEngine(), runtime=_Runtime("cpp", client), session_id="hy")
     try:
-        hybrid = SnapshotProcessor(AnalyticsEngine(), runtime=_Runtime("cpp", client), session_id="hy")
         python = SnapshotProcessor(AnalyticsEngine(), runtime=_Runtime("python", None))
         for rec in _load_fixture()["sequences"]["l2_orderbook"]:
             h, _, h_engine = hybrid.process(rec["snapshot"])
@@ -185,6 +187,6 @@ def test_hybrid_processor_matches_python_processor_live():
                     assert h[f] == p[f], f
                 else:
                     assert h[f] == pytest.approx(p[f], rel=1e-9, abs=1e-12), f
-        hybrid.release()
     finally:
+        hybrid.release()
         client.close()
