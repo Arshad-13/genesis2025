@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { Loader2, Radio, Play } from 'lucide-react';
 import DashboardLayout from "../layout/DashboardLayout";
 import Toast from "../components/Toast";
-import { useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/useAuth";
 import logger from "../utils/logger";
 // import DataExport from "../components/DataExport";
 import "../styles/dashboard.css";

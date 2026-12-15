@@ -1,25 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, XCircle, Info, AlertTriangle, X } from 'lucide-react';
 
 export default function Toast({ message, type = 'info', onClose }) {
   const [isExiting, setIsExiting] = useState(false);
   const [shouldRender, setShouldRender] = useState(true);
-
+  // Latest onClose, so parents can pass an inline callback without restarting the auto-close timer.
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
-    const timer = setTimeout(() => {
-      handleExit();
-    }, 3500); // Increased from 2000ms for better readability
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
-    return () => clearTimeout(timer);
-  }, []);
-
-  const handleExit = () => {
+  const handleExit = useCallback(() => {
     setIsExiting(true);
     setTimeout(() => {
       setShouldRender(false);
-      if (onClose) onClose();
+      if (onCloseRef.current) onCloseRef.current();
     }, 400); // Slightly longer to ensure smooth animation
-  };
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(handleExit, 3500); // Increased from 2000ms for better readability
+    return () => clearTimeout(timer);
+  }, [handleExit]);
 
   const handleClose = () => {
     handleExit();

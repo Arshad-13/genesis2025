@@ -2,7 +2,6 @@ import React, { useRef, useEffect, useState } from "react";
 
 export default function CanvasHeatmap({
   data,
-  width = "100%",
   height = 250,
   onHover,
   scale = 1,

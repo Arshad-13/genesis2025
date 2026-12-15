@@ -1,13 +1,12 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Download, SkipBack, FastForward, Pause, Settings, Clock, FileText, FileJson, Play } from 'lucide-react';
-import { useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/useAuth";
 
 export default function ControlsBar({
   onPlay,
   onPause,
   onResume,
-  onStop,
   onSpeed,
   onGoBack,
   isPlaying = false,
@@ -84,7 +83,7 @@ export default function ControlsBar({
         if (onPlay) await onPlay();
         if (showToast) showToast('Replay started', 'success');
       }
-    } catch (error) {
+    } catch {
       if (showToast) showToast('Control action failed', 'error');
     } finally {
       setIsLoading(false);
@@ -98,7 +97,7 @@ export default function ControlsBar({
       setSpeed(newSpeed);
       if (onSpeed) await onSpeed(newSpeed);
       if (showToast) showToast(`Speed set to ${newSpeed}x`, 'info');
-    } catch (error) {
+    } catch {
       if (showToast) showToast('Speed change failed', 'error');
     } finally {
       setIsLoading(false);
@@ -110,7 +109,7 @@ export default function ControlsBar({
     try {
       if (onGoBack) await onGoBack(goBackSeconds);
       if (showToast) showToast(`Rewound ${goBackSeconds}s`, 'success');
-    } catch (error) {
+    } catch {
       if (showToast) showToast('Rewind failed', 'error');
     } finally {
       setIsLoading(false);

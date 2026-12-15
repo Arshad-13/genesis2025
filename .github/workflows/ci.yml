@@ -63,9 +63,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
-      - name: Lint (non-blocking until FIX_PLAN P7-10 is done)
+      - name: Lint (errors fail the job; warnings don't)
         run: npm run lint
-        continue-on-error: true
 
   docker:
     name: Docker images build

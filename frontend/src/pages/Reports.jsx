@@ -398,7 +398,6 @@ const Reports = () => {
                         return cum;
                       });
                       const max = Math.max(10, ...pts.map(Math.abs));
-                      const min = -max;
                       return pts.map((val, idx) => {
                         const xPercent = (idx / Math.max(1, pts.length - 1)) * 100;
                         const y = 90 - (val / max) * 70;

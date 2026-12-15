@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Square, Sliders, Shield, RefreshCw, BarChart2, Activity, Save, Upload } from 'lucide-react';
 import DashboardLayout from '../layout/DashboardLayout';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 
 const ORBITRON = "'Orbitron', monospace";
 const ACCENT = "#00ff7f";

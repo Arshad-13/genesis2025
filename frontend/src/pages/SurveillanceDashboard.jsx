@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ShieldAlert, AlertOctagon, Settings, Trash, RefreshCw, BarChart2 } from 'lucide-react';
 import DashboardLayout from '../layout/DashboardLayout';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 
 const ORBITRON = "'Orbitron', monospace";
 const ACCENT = "#00ff7f";
@@ -24,7 +24,6 @@ export default function SurveillanceDashboard() {
   const { sessionId } = useAuth();
   const [rules, setRules] = useState([]);
   const [alertsHistory, setAlertsHistory] = useState([]);
-  const [liveAlerts, setLiveAlerts] = useState([]);
   
   // Alert Rule Form state
   const [newRule, setNewRule] = useState({
@@ -81,7 +80,6 @@ export default function SurveillanceDashboard() {
             setSpoofRisk(msg.spoofing_risk || 0.0);
           }
           else if (msg.type === "custom_alerts") {
-            setLiveAlerts(prev => [...msg.data, ...prev].slice(0, 30));
             setAlertsHistory(prev => [...msg.data, ...prev].slice(0, 50));
           }
         } catch (err) {

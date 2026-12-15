@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { BarChart3, TrendingUp, Grid, Sparkles, HelpCircle } from 'lucide-react';
 import DashboardLayout from '../layout/DashboardLayout';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 
 const ORBITRON = "'Orbitron', monospace";
 const ACCENT = "#00ff7f";
@@ -16,7 +16,6 @@ export default function MicrostructureLab() {
   const [featureNames, setFeatureNames] = useState([]);
   const [topFeatures, setTopFeatures] = useState([]);
   const [scatterPoints, setScatterPoints] = useState([]);
-  const [vpinHistory, setVpinHistory] = useState([]);
 
   const wsRef = useRef(null);
 
@@ -61,9 +60,6 @@ export default function MicrostructureLab() {
             const returnVal = msg.divergence || 0;
             if (ofi !== 0 && returnVal !== 0) {
               setScatterPoints(prev => [...prev, { x: ofi, y: returnVal }].slice(-50));
-            }
-            if (msg.vpin) {
-              setVpinHistory(prev => [...prev, msg.vpin].slice(-30));
             }
           }
         } catch (err) {

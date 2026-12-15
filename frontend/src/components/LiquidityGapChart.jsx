@@ -1,8 +1,16 @@
 import Plot from "react-plotly.js";
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { GiWaterDrop } from "react-icons/gi";
+// Most recent mid price in the window, used when the latest snapshot has no book. Derived from `data` so the
+// render stays pure (no ref written during render).
+function lastKnownMidPrice(data) {
+  for (let i = data.length - 1; i >= 0; i--) {
+    if (data[i]?.mid_price) return data[i].mid_price;
+  }
+  return 100;
+}
+
 export default function LiquidityGapChart({ data = [], onHover }) {
-  const lastMidPriceRef = useRef(100);
 
   const chartData = useMemo(() => {
     if (data.length === 0) {
@@ -16,22 +24,20 @@ export default function LiquidityGapChart({ data = [], onHover }) {
 
     // Get the latest snapshot for current analysis
     const latestSnapshot = data[data.length - 1];
+    const fallbackMid = lastKnownMidPrice(data);
     if (!latestSnapshot || !latestSnapshot.bids || !latestSnapshot.asks) {
       return { 
         traces: [], 
-        midPrice: lastMidPriceRef.current,
-        priceRange: { min: lastMidPriceRef.current - 1, max: lastMidPriceRef.current + 1 },
+        midPrice: fallbackMid,
+        priceRange: { min: fallbackMid - 1, max: fallbackMid + 1 },
         volumeRange: { min: -3000, max: 3000 }
       };
     }
 
     const bids = latestSnapshot.bids || [];
     const asks = latestSnapshot.asks || [];
-    const midPrice = latestSnapshot.mid_price || lastMidPriceRef.current;
+    const midPrice = latestSnapshot.mid_price || fallbackMid;
     const gaps = latestSnapshot.liquidity_gaps || [];
-
-    // Update the reference for next render
-    lastMidPriceRef.current = midPrice;
 
     // Calculate stable price range (±$1 from mid-price)
     const priceRange = {

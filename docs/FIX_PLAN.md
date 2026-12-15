@@ -254,6 +254,8 @@ predictions, replay analytics and strategy P&L are not meaningful.
 - [ ] **P7-9 Unused modules.** `backend/app/models/report.py` (`TradingReport`, which has its own `declarative_base`, so its table is
   never created) and `backend/app/schemas/requests.py` are imported nowhere. Fix: use them, for example to validate request bodies that are
   currently plain `dict`s, or delete them.
-- [ ] **P7-10 Frontend lint has 42 errors and 6 warnings** (mostly `no-unused-vars`, e.g. `liveAlerts` in a page). CI runs
+- [x] ~~**P7-10 Frontend lint has 42 errors and 6 warnings** (mostly `no-unused-vars`, e.g. `liveAlerts` in a page). CI runs~~
   lint with `continue-on-error`. Fix: clear the errors, then make the lint step blocking in `.github/workflows/ci.yml`.
+  - ✅ **Done 2026-12-16:** 0 errors. `LiquidityGapChart` derives its fallback mid price from `data` instead of writing a ref during render; `Toast` declares its exit handler before the timer effect (and reads `onClose` through a ref, so inline callbacks don't restart the timer); MarketPredict picks its random session id in a lazy `useState` initialiser; `useAuth`/`AuthContext` moved to `contexts/useAuth.js` so `AuthContext.jsx` exports only the provider (Fast Refresh); unused state (`liveAlerts`, `vpinHistory`), props and catch bindings removed; `argsIgnorePattern: '^[A-Z_]'` so `icon: Icon` props count as used. The CI lint step is now blocking. Build verified; **not yet checked in a browser.**
+- [ ] **P7-11 Five `react-hooks/exhaustive-deps` warnings.** `CanvasHeatmap`, `TradingViewChart`, `AuthContext`, `Dashboard`, `MarketPredict`. Several are deliberate mount-only effects (adding the deps would reconnect the WebSocket on every change). Fix each with a ref or `useCallback` and check in a browser.
 - [ ] **P7-8 The knowledge graph is stale.** `graphify-out/` still points at the old paths. Regenerate it (`/graphify . --update`).

@@ -5,8 +5,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '../layout/DashboardLayout';
 import { TradingViewChart } from '../components/TradingViewChart';
-import logger from '../utils/logger';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 
 // --- STYLES CONSTANTS ---
 const ORBITRON = "'Orbitron', monospace";
@@ -117,7 +116,9 @@ const MarketPredict = () => {
     const chartRef = useRef(null);
     const bufferRef = useRef([]);
     const wsRef = useRef(null);
-    const sessionIdRef = useRef("model-test-" + Math.random().toString(36).substr(2, 9));
+    // Random id chosen once per mount (lazy state initialiser, so render stays pure); kept in a ref for the WS callbacks.
+    const [modelTestSessionId] = useState(() => "model-test-" + Math.random().toString(36).slice(2, 11));
+    const sessionIdRef = useRef(modelTestSessionId);
     const { sessionId: mainSessionId } = useAuth();
 
     // WEBSOCKET LOGIC

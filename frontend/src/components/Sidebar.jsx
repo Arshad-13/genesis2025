@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BarChart3, TrendingDown, X, User, Home, FileText, Sliders, ShieldAlert, Activity, LogOut } from "lucide-react";
-import { useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/useAuth";
 import Toast from './Toast';
 
 export default function Sidebar({ isOpen, onClose, activePage = "home" }) {
