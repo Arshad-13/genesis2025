@@ -45,3 +45,11 @@ MAX_BUFFER_SIZE = int(os.getenv("MAX_BUFFER_SIZE", "100"))
 RAW_QUEUE_SIZE = int(os.getenv("RAW_QUEUE_SIZE", "2000"))
 REPLAY_BATCH_SIZE = int(os.getenv("REPLAY_BATCH_SIZE", "500"))
 BACKPRESSURE_THRESHOLD = int(os.getenv("BACKPRESSURE_THRESHOLD", "1500"))  # 75% of queue size
+
+# --------------------------------------------------
+# Analytics worker pool
+# --------------------------------------------------
+# Threads that run the blocking per-snapshot work (C++ gRPC call, Python analytics,
+# DeepLOB forward/backward) off the event loop. Each session still processes its
+# snapshots one at a time, in order (FIX_PLAN P4-2).
+ANALYTICS_WORKERS = max(1, int(os.getenv("ANALYTICS_WORKERS", "4")))

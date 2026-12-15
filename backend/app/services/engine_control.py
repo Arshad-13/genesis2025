@@ -1,11 +1,14 @@
-"""C++ analytics engine lifecycle: connect, smoke-test and hand the client to the snapshot processor."""
+"""C++ analytics engine lifecycle: connect, smoke-test and publish the client on ``runtime``.
+
+Each session's SnapshotProcessor reads ``runtime.cpp_client``/``runtime.engine_mode`` at call time.
+"""
 import logging
 
 import grpc
 
 from app.config import CPP_ENGINE_HOST, CPP_ENGINE_PORT, USE_CPP_ENGINE
 from app.services.analytics.cpp_client import CppAnalyticsClient
-from app.state import engine_state_lock, runtime, snapshot_processor
+from app.state import engine_state_lock, runtime
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +32,16 @@ def initialize_cpp_engine():
                 "asks": [[100.1, 15.0], [100.2, 25.0]],
                 "mid_price": 100.05
             }
-            result = temp_client.process_snapshot(test_snapshot)
+            result = temp_client.process_snapshot(test_snapshot, session_id="__healthcheck__")
+            temp_client.release_session("__healthcheck__")
             
             logger.info(f"✅ C++ engine connected at {CPP_ENGINE_HOST}:{CPP_ENGINE_PORT} (latency: {result.get('latency_ms', 0):.2f}ms)")
-            # Only assign to global after successful test
+            # Only assign to global after successful test; close the client it replaces
+            old_client = runtime.cpp_client
             runtime.cpp_client = temp_client
             runtime.engine_mode = "cpp"
-            snapshot_processor.set_cpp_client(runtime.cpp_client)
+            if old_client is not None and old_client is not temp_client:
+                old_client.close()
             return True
             
         except grpc.RpcError as e:

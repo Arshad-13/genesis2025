@@ -154,3 +154,37 @@ def test_python_core_matches_live_cpp():
         client.release_session(b)
     finally:
         client.close()
+
+
+def test_hybrid_processor_matches_python_processor_live():
+    """End to end: SnapshotProcessor on the real C++ engine vs on the Python engine."""
+    addr = os.getenv("CPP_PARITY_ADDR")
+    if not addr:
+        pytest.skip("set CPP_PARITY_ADDR=host:port to run against a live C++ engine")
+    from app.services.analytics.cpp_client import CppAnalyticsClient
+    from app.services.analytics.processor import SnapshotProcessor
+
+    class _Runtime:
+        def __init__(self, mode, client):
+            self.engine_mode, self.cpp_client = mode, client
+
+    host, port = addr.rsplit(":", 1)
+    client = CppAnalyticsClient(host=host, port=int(port), timeout_ms=2000)
+    try:
+        hybrid = SnapshotProcessor(AnalyticsEngine(), runtime=_Runtime("cpp", client), session_id="hy")
+        python = SnapshotProcessor(AnalyticsEngine(), runtime=_Runtime("python", None))
+        for rec in _load_fixture()["sequences"]["l2_orderbook"]:
+            h, _, h_engine = hybrid.process(rec["snapshot"])
+            p, _, _ = python.process(rec["snapshot"])
+            assert h_engine == "cpp"
+            assert set(h) == set(p)
+            for f in ("spread", "ofi", "obi", "microprice", "divergence", "directional_prob",
+                      "gap_count", "gap_severity_score", "spoofing_risk", "volume_volatility",
+                      "regime_rule", "vpin", "garch_volatility"):
+                if isinstance(p[f], str):
+                    assert h[f] == p[f], f
+                else:
+                    assert h[f] == pytest.approx(p[f], rel=1e-9, abs=1e-12), f
+        hybrid.release()
+    finally:
+        client.close()

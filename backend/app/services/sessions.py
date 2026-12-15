@@ -25,6 +25,10 @@ class UserSession:
         
         # Session lifecycle flag for async workers
         self._running = True
+
+        # This session's analytics (SnapshotProcessor wrapping its own AnalyticsEngine).
+        # Created lazily by the analytics worker, released when the worker exits (FIX_PLAN P2-3).
+        self.analytics = None
         
         # Session-specific queues - LIVE MODE: Unlimited
         self.raw_snapshot_queue = queue.Queue(maxsize=0)  # Unlimited for LIVE mode

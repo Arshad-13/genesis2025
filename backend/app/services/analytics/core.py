@@ -330,13 +330,55 @@ def normalize_severity(severity) -> str:
     return s if s in SEVERITY_LEVELS else "medium"
 
 
+class AlertAuditLog:
+    """Process-wide, thread-safe audit log of engine alerts from every session.
+
+    Each session has its own AnalyticsEngine and AlertManager (dedup and escalation are
+    per session); they all append here, so ``/alerts/history`` and ``/alerts/stats`` keep a
+    process-wide view. Entries carry ``session_id``.
+    """
+    def __init__(self, maxlen=1000):
+        self._lock = threading.Lock()
+        self._entries = deque(maxlen=maxlen)
+        self._counts = defaultdict(int)
+        self._total = 0
+
+    def append(self, entry: dict):
+        with self._lock:
+            self._entries.append(entry)
+            self._counts[entry.get("type", "UNKNOWN")] += 1
+            self._total += 1
+
+    def get_history(self, limit=100, session_id=None):
+        """Newest last. ``limit <= 0`` returns []. ``session_id`` filters to one session."""
+        if limit <= 0:
+            return []
+        with self._lock:
+            entries = list(self._entries)
+        if session_id is not None:
+            entries = [e for e in entries if e.get("session_id") == session_id]
+        return entries[-limit:]
+
+    def get_stats(self):
+        with self._lock:
+            return {
+                "total_alerts_logged": len(self._entries),
+                "total_alerts_since_start": self._total,
+                "alert_counts_by_type": dict(self._counts),
+                "sessions": len({e.get("session_id") for e in self._entries}),
+            }
+
+
 class AlertManager:
     """Manages alert deduplication, severity escalation, and audit logging.
 
     Dedup key: (type, severity, side). It deliberately excludes the message and every numeric
     detail, which change on every tick and used to make the key unique (FIX_PLAN P2-7).
     """
-    def __init__(self, dedup_window_seconds=5):
+    def __init__(self, dedup_window_seconds=5, audit_log: Optional["AlertAuditLog"] = None,
+                 session_id: Optional[str] = None):
+        self.audit_log = audit_log      # shared process-wide log (optional)
+        self.session_id = session_id
         self.dedup_window = dedup_window_seconds
         self.recent_alerts = {}  # dedup key -> last_seen_timestamp
         self.alert_history = deque(maxlen=1000)  # Audit log
@@ -389,13 +431,16 @@ class AlertManager:
         return alert
     
     def log_alert(self, alert, timestamp):
-        """Add alert to audit log."""
-        self.alert_history.append({
+        """Add alert to audit log (and to the shared process-wide log, if any)."""
+        entry = {
             "timestamp": timestamp,
             "type": alert['type'],
             "severity": normalize_severity(alert.get('severity')),
             "message": alert['message']
-        })
+        }
+        self.alert_history.append(entry)
+        if self.audit_log is not None:
+            self.audit_log.append({**entry, "session_id": self.session_id})
     
     def get_alert_history(self, limit=100):
         """Retrieve recent alert history (newest last). ``limit <= 0`` returns an empty list."""
@@ -557,13 +602,20 @@ CORE_FIELDS = (
 
 
 class AnalyticsEngine:
-    def __init__(self):
+    """Stateful analytics for ONE stream of snapshots.
+
+    Every backend session gets its own instance (FIX_PLAN P2-3); never share one between
+    sessions, because OFI, EWMA baselines, VPIN buckets, detector history and the KMeans
+    regime model all depend on the previous snapshots of the same stream.
+    """
+    def __init__(self, audit_log: Optional[AlertAuditLog] = None, session_id: Optional[str] = None):
+        self.session_id = session_id
         self._lock = threading.RLock()
         self.history = deque(maxlen=600)
         self.window_size = 600 
         
         # Alert Management
-        self.alert_manager = AlertManager(dedup_window_seconds=5)
+        self.alert_manager = AlertManager(dedup_window_seconds=5, audit_log=audit_log, session_id=session_id)
         self.last_cleanup_time = datetime.now()
         
         # Feature F: Market State Clusters
@@ -885,12 +937,17 @@ class AnalyticsEngine:
 
     def process_snapshot(self, snapshot):
         """Full Python path: validate, compute core features, then the Python-only features."""
+        ok, prepared = self._prepare(snapshot)
+        if not ok:
+            return prepared
+        return self.process_prepared(prepared)
+
+    def process_prepared(self, snapshot):
+        """Python path for a snapshot already returned by :meth:`prepare_snapshot`."""
         with self._lock:
-            ok, prepared = self._prepare(snapshot)
-            if not ok:
-                return prepared
-            core = self._compute_core(prepared)
-            return self._compute_extended(prepared, core)
+            snapshot = dict(snapshot)
+            core = self._compute_core(snapshot)
+            return self._compute_extended(snapshot, core)
 
     def prepare_snapshot(self, snapshot):
         """Validate and sanitise a *copy* of ``snapshot``.

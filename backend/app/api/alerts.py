@@ -1,21 +1,23 @@
 """Alerts: the analytics engine's audit log plus user-defined threshold rules."""
+from typing import Optional
+
 from fastapi import APIRouter
 
-from app.state import alert_system, engine
+from app.state import alert_audit_log, alert_system
 
 router = APIRouter(tags=["Alerts"])
 
 
 
 @router.get("/alerts/history")
-def get_engine_alert_history(limit: int = 100):
-    """Get alert audit log with optional limit."""
-    return engine.alert_manager.get_alert_history(limit)
+def get_engine_alert_history(limit: int = 100, session_id: Optional[str] = None):
+    """Get the process-wide engine alert audit log (all sessions; filter with ?session_id=), newest last."""
+    return alert_audit_log.get_history(limit, session_id=session_id)
 
 @router.get("/alerts/stats")
 def get_alert_stats():
-    """Get alert statistics and counts."""
-    return engine.alert_manager.get_alert_stats()
+    """Get alert statistics and counts across all sessions."""
+    return alert_audit_log.get_stats()
 
 @router.post("/alerts/rules")
 def add_alert_rule(payload: dict):
