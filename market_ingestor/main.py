@@ -1,6 +1,4 @@
 import asyncio
-import signal
-from datetime import datetime
 import grpc
 import time
 
@@ -86,7 +84,7 @@ class LiveFeedServicer(live_pb2_grpc.LiveFeedServiceServicer):
                 await self.current_task
             except asyncio.CancelledError:
                 pass
-            print(f"[MARKET_INGESTOR] Cancelled previous streaming task")
+            print("[MARKET_INGESTOR] Cancelled previous streaming task")
 
         self.current_symbol = symbol.lower()
         self.current_client = BinanceDepthClient(self.current_symbol)
@@ -115,8 +113,8 @@ class LiveFeedServicer(live_pb2_grpc.LiveFeedServiceServicer):
                 yield live_pb2.LiveSnapshot(
                     source="BINANCE",
                     symbol=snap["symbol"],
-                    exchange_ts=snap["exchange_ts"],
-                    ingest_ts=datetime.utcnow().isoformat(),
+                    exchange_ts=snap["exchange_ts"],  # empty: not provided by the depth stream
+                    ingest_ts=snap["received_ts"],     # when the message arrived from Binance (UTC)
                     bids=[
                         live_pb2.PriceLevel(price=p, volume=v)
                         for p, v in snap["bids"]

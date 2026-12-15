@@ -10,8 +10,8 @@ message PriceLevel {
 message LiveSnapshot {
   string source = 1;        // BINANCE
   string symbol = 2;        // BTCUSDT
-  string exchange_ts = 3;   // Binance event time (ms → ISO)
-  string ingest_ts = 4;     // when ingestor received it
+  string exchange_ts = 3;   // exchange event time (ISO); EMPTY for Binance depth<N> streams, which carry none
+  string ingest_ts = 4;     // when the ingestor received the message (ISO, UTC)
 
   repeated PriceLevel bids = 5;
   repeated PriceLevel asks = 6;

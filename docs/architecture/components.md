@@ -41,8 +41,9 @@ A Python gRPC server on port 6000 that implements `LiveFeedService` from [`proto
 | `binance_depth.py` | `BinanceDepthClient`: connects to `wss://stream.binance.com:9443/ws/<symbol>@depth20@100ms` (spot) with reconnect backoff |
 | `rpc_stubs/` | Generated from `proto/live.proto` at image build time |
 
-Known issues: the client merges full-book snapshots as if they were diffs (P1-5), `exchange_ts` is the local clock (P1-6),
-and the queue is unbounded (P4-6).
+Each Binance message is a complete top-20 snapshot, so the client replaces the book every message, rejects crossed books and
+skips repeated `lastUpdateId`s. The stream carries no exchange time: `exchange_ts` is empty and `ingest_ts` is the UTC receive time.
+Tests: `cd market_ingestor && python -m pytest tests`. Known issue: the queue is unbounded (P4-6).
 
 ---
 
@@ -66,8 +67,8 @@ Offline training for the price-direction model that the backend serves.
 **Serving:** `backend/app/services/inference.py` loads `best_deeplob_fold5.pth` and the scaler from the first existing entry in
 `ML_DIR_CANDIDATES` (`<repo>/ml` locally, `/app/ml` in Docker). It keeps a 100-snapshot window per session and also computes input saliency.
 
-> ⚠️ The current checkpoints were trained on scrambled columns (FIX_PLAN P1-4), so live predictions are not meaningful
-> until the model is retrained on the corrected CSV.
+> ⚠️ The current checkpoints were trained on the old mislabelled CSV (FIX_PLAN P1-4), so predictions are not meaningful
+> until the model is retrained on the corrected file.
 
 **Train:**
 ```bash
