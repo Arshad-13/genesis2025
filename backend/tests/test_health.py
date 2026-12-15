@@ -23,12 +23,13 @@ def client():
 
 @pytest.fixture(autouse=True)
 def reset_state(monkeypatch):
+    # Isolate from sessions and metrics left behind by other tests' TestClients.
     monkeypatch.setattr(metrics, "last_snapshot_time", None)
+    monkeypatch.setattr(metrics, "total_errors", 0)
+    monkeypatch.setattr(metrics, "total_snapshots_processed", 0)
     monkeypatch.setattr(monitoring, "_error_samples", monitoring.deque())
-    added = []
-    yield added
-    for sid in added:
-        session_manager.sessions.pop(sid, None)
+    monkeypatch.setattr(session_manager, "sessions", {})
+    yield []
 
 
 def test_test_mode_is_healthy_and_keeps_fields(client):
@@ -121,18 +122,19 @@ def test_no_data_yet_is_healthy(client):
 
 def test_stale_data_without_playing_session_is_only_a_warning(client, monkeypatch):
     monkeypatch.setattr(metrics, "last_snapshot_time", time.time() - 120)
+    session_manager.sessions["health-test-paused"] = FakeSession("PAUSED")
     r = client.get("/health")
     assert r.status_code == 200
     assert any("no session is playing" in issue for issue in r.json()["issues"])
 
 
-def test_stale_data_with_playing_session_is_degraded(client, monkeypatch, reset_state):
+def test_stale_data_with_playing_session_is_degraded(client, monkeypatch):
     monkeypatch.setattr(metrics, "last_snapshot_time", time.time() - 120)
     session_manager.sessions["health-test-playing"] = FakeSession("PLAYING")
-    reset_state.append("health-test-playing")
+    session_manager.sessions["health-test-paused"] = FakeSession("PAUSED")
     r = client.get("/health")
     assert r.status_code == 503
-    assert r.json()["checks"]["playing_sessions"] >= 1
+    assert r.json()["checks"]["playing_sessions"] == 1
 
 
 def test_error_rate_uses_recent_window(monkeypatch):
