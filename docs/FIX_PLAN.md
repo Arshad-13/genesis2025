@@ -116,27 +116,67 @@ predictions, replay analytics and strategy P&L are not meaningful.
 
 ## Phase 4 — Concurrency and reliability
 
-- [ ] **P4-1 WebSocket replacement race.** `ConnectionManager` keeps one socket per `session_id`
+- [x] ~~**P4-1 WebSocket replacement race.** `ConnectionManager` keeps one socket per `session_id`~~
   (`backend/app/services/connections.py:23-32`), and several pages share a session id. When the old page's late `disconnect` arrives,
   it deletes the new socket and resets the model's 100-snapshot buffer.
   - Fix: `disconnect` should remove only the exact socket object that's closing. Clean up inference state only when the session ends, not on every socket close.
+  - ✅ **Done 2026-12-15:** `ConnectionManager` keeps a set of sockets per session; `disconnect` removes only the closing socket, and
+    `send_to_session`/`broadcast` reach every socket (failed sockets are dropped). Socket close no longer calls
+    `inference_engine.cleanup_session`; the cleanup task in `app/main.py` and `DELETE /sessions/{id}` still do. `/metrics/dashboard`
+    reports `active_websocket_connections` (open sockets) and `active_websocket_sessions`. Tests: `tests/test_connections.py`.
 - [ ] **P4-2 Blocking work runs on the event loop.** The synchronous gRPC call, the torch forward and backward pass, and sklearn KMeans run inside async
   tasks, so one slow session stalls all of them. Fix: `await asyncio.to_thread(...)` or a bounded executor.
 - [ ] **P4-3 Switching REPLAY→LIVE leaves replay loops running.** A session can then receive 2023 replay prices mixed with live ones.
   Fix: on a mode change, stop or restart each session's feeder task.
-- [ ] **P4-4 Saved alert rules are lost on restart.** `AlertSystem.load_rules_for_session` (`backend/app/services/alerts.py:17`)
+- [x] ~~**P4-4 Saved alert rules are lost on restart.** `AlertSystem.load_rules_for_session` (`backend/app/services/alerts.py:17`)~~
   is never called. Fix: call it when a session is created.
-- [ ] **P4-5 A thread is spawned for every triggered alert.** `alerts.py:144` starts a `threading.Thread` for each DB write, on every snapshot,
+  - ✅ **Done 2026-12-15:** `AlertSystem` loads a session's saved rules lazily: synchronously on the first `get_rules`/`add_rule`, and
+    on the first `evaluate` as a job on the background writer, so the event loop never waits for the DB. A late load can't overwrite
+    newer `add_rule`/`clear_rules` state; a failed load is retried after 30 s. No change to `websocket.py`. Tests: `tests/test_alert_system.py`.
+- [x] ~~**P4-5 A thread is spawned for every triggered alert.** `alerts.py:144` starts a `threading.Thread` for each DB write, on every snapshot,~~
   with no cooldown. Fix: add a per-rule cooldown and one background writer queue.
-- [ ] **P4-6 The ingestor queue is unbounded.** `market_ingestor/main.py:55` uses `SmartQueue(maxsize=0)`. Memory grows without limit
+  - ✅ **Done 2026-12-15:** A matching rule fires (and is persisted) at most once per `ALERT_COOLDOWN_SECONDS` (default 30) per session.
+    History writes go through one bounded queue (10 000 jobs, overflow dropped and counted) and a single `alert-writer` thread, started
+    on first use; app shutdown drains and stops it. Tests: `tests/test_alert_system.py`.
+- [x] ~~**P4-6 The ingestor queue is unbounded.** `market_ingestor/main.py:55` uses `SmartQueue(maxsize=0)`. Memory grows without limit~~
   while no backend is subscribed. Fix: bound the queue and drop the oldest entries.
-- [ ] **P4-7 Saliency fails on CUDA.** cuDNN can't run LSTM backward in eval mode (`backend/app/services/inference.py:161,256`).
+  - ✅ **Done 2026-12-15:** `SmartQueue` is bounded by `INGESTOR_QUEUE_MAXSIZE` (default 1000, about 100 s of the 100 ms stream; must be
+    ≥ 1). When full, `put_smart` evicts the oldest snapshot and never blocks; `get_stats()` counts drops. Tests: `market_ingestor/tests/test_smart_queue.py`.
+- [x] ~~**P4-7 Saliency fails on CUDA.** cuDNN can't run LSTM backward in eval mode (`backend/app/services/inference.py:161,256`).~~
   Fix: use `torch.backends.cudnn.flags(enabled=False)` for the saliency pass, or compute saliency on CPU.
-- [ ] **P4-8 Windows console crash.** Emoji in log/`print` messages (for example `app/core/database.py`) raise
+  - ✅ **Done 2026-12-15:** On CUDA the saliency forward and backward run inside `_saliency_backend`, which sets `cudnn.enabled = False`
+    and restores it (under a lock, because the flag is process-wide). The forward must be included: `nn.LSTM` chooses its kernel at
+    forward time. On CPU nothing changes. Verified on CPU only (no GPU here). Tests: `tests/test_saliency_and_stdio.py`.
+- [x] ~~**P4-8 Windows console crash.** Emoji in log/`print` messages (for example `app/core/database.py`) raise~~
   `UnicodeEncodeError` on a cp1252 console. Fix: remove the emoji, or reconfigure stdout to UTF-8 at startup.
-- [ ] **P4-9 `/health` ignores the database.** `backend/app/api/monitoring.py:33-40` computes `db_healthy` but never uses it,
+  - ✅ **Done 2026-12-15:** `backend/app/__init__.py` and the top of `market_ingestor/main.py` reconfigure stdout/stderr to UTF-8 with
+    `errors="replace"` before anything else is imported. `import app.main` with `PYTHONIOENCODING=cp1252` or `python -X utf8=0`
+    on a pipe no longer crashes. Tests: `tests/test_saliency_and_stdio.py`.
+- [x] ~~**P4-9 `/health` ignores the database.** `backend/app/api/monitoring.py:33-40` computes `db_healthy` but never uses it,~~
   so the endpoint reports `healthy` when the database is down. It also only checks the asyncpg pool when the SQLAlchemy engine exists.
   Fix: include the DB status in `is_healthy` and `issues`, and return HTTP 503 when the service is degraded so load balancers react.
+  - ✅ **Done 2026-12-15:** `/health` runs `SELECT 1` on the asyncpg pool (creating it if startup couldn't) and on the SQLAlchemy DB if
+    `DATABASE_URL` is set, 3 s budget each, and returns 503 when degraded. Results are under `checks`; the old fields are unchanged.
+    Stale data degrades health only while a session is `PLAYING`, so a fresh or idle backend stays healthy. The error rate is
+    measured over about 5 minutes instead of since startup, so one bad spell doesn't fail health forever. With `TEST_AUTH_BYPASS=true`
+    the pool check is skipped. Tests: `tests/test_health.py`.
+- [ ] **P4-20 Sessions without any open WebSocket never end.** The feeders refresh `session.last_activity` themselves, so a
+  `PLAYING` session keeps running (and holds a DB connection, P3-1) after every tab has closed, and the 30-minute cleanup in
+  `app/main.py` never removes it. Since P4-1 its DeepLOB window is also kept until then. Fix: also end sessions that have had no
+  socket for N minutes (`ConnectionManager` knows when the last one closed).
+- [ ] **P4-21 Drops are counted as errors.** `MetricsCollector.record_error` receives `queue_backpressure` (once per skipped
+  snapshot while DB replay is throttled), `queue_full`, `live_queue_full` and WebSocket send failures. They inflate the error rate
+  that `/health` uses to return 503. Fix: count drops separately from processing errors.
+- [ ] **P4-22 The WebSocket endpoint only unregisters on `WebSocketDisconnect`.** Any other exception in `app/api/websocket.py`
+  (for example the initial `history` send failing) leaves the socket registered until a later send to it fails. Fix: call
+  `manager.disconnect(websocket)` in a `finally`.
+- [ ] **P4-23 `GET /alerts/history?limit=0` returns the whole log.** `AlertManager.get_alert_history` (`app/services/analytics/core.py`)
+  slices `[-limit:]`, and `[-0:]` is everything. `tests/test_integration.py::test_alert_history_respects_limit` fails whenever the
+  engine has alerts. Fix: return `[]` for `limit <= 0`.
+- [ ] **P4-24 Backend tests reach a local database.** `tests/conftest.py` sets `DB_HOST=""`, but asyncpg then falls back to
+  localhost, so when a TimescaleDB listens on 5433 the replay sessions started by the WebSocket tests stream real data. Results then
+  depend on the machine (P4-23 fails in about 3 of 4 runs on the baseline too) and those sessions stay `PLAYING` across tests.
+  Fix: point the tests at an unreachable host or stub the pool, and clean up sessions after each `TestClient`.
 
 ---
 

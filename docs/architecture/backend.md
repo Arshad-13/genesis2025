@@ -35,7 +35,7 @@ backend/
 │   └── services/
 │       ├── pipeline.py        Background tasks: replay feeders, analytics worker, broadcaster, live gRPC loop
 │       ├── sessions.py        UserSession (state machine, queues, cursor) and SessionManager
-│       ├── connections.py     ConnectionManager: session_id → WebSocket
+│       ├── connections.py     ConnectionManager: session_id → set of WebSockets
 │       ├── analytics/
 │       │   ├── core.py          Python AnalyticsEngine: features, regimes, anomaly detectors, AlertManager
 │       │   ├── processor.py     SnapshotProcessor: C++ first, Python fallback after max_failures
@@ -44,7 +44,7 @@ backend/
 │       ├── inference.py       DeepLOB per-session windows, prediction, saliency
 │       ├── strategy.py        Strategies + PortfolioEngine
 │       ├── strategy_manager.py  One PortfolioEngine per session
-│       ├── alerts.py          Custom threshold rules (cache + DB)
+│       ├── alerts.py          Custom threshold rules (lazy DB load, cooldown, one writer thread)
 │       ├── reports.py         Writes trade CSVs to REPORTS_DIR, optional S3 upload
 │       ├── metrics.py         MetricsCollector, AdaptiveProcessor
 │       └── buffers.py         SafeDataBuffer (thread-safe deque)

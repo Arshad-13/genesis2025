@@ -143,7 +143,7 @@ Source: `backend/app/api/monitoring.py`
 | POST | `/engine/benchmark` | Run comprehensive benchmark comparing both engines |
 | GET | `/engine/status` | Get current analytics engine status and configuration |
 | POST | `/engine/switch/{target_engine}` | Manually switch between C++ and Python engines |
-| GET | `/health` | Health check endpoint for load balancers and monitoring *(public)* |
+| GET | `/health` | Health check for load balancers and monitoring: 200 when healthy, 503 when degraded *(public)* |
 | GET | `/metrics` | Prometheus-compatible metrics endpoint |
 | GET | `/metrics/dashboard` | Return metrics plus WebSocket count, buffer size and DB-pool stats as JSON for the UI |
 

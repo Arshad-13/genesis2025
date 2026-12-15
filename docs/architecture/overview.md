@@ -55,8 +55,8 @@ Every snapshot, whatever its source, follows the same path:
    - computes features through `SnapshotProcessor`, which calls the C++ engine and falls back to the Python `AnalyticsEngine` after repeated failures;
    - appends the snapshot to the session's DeepLOB window and predicts once it holds 100 snapshots (`app/services/inference.py`);
    - steps the session's `PortfolioEngine` (four strategies) (`app/services/strategy.py`);
-   - evaluates the session's custom alert rules (`app/services/alerts.py`).
-3. **`session_broadcast_loop`** sends `snapshot`, `trade_event` and `custom_alerts` messages to the session's WebSocket.
+   - evaluates the session's custom alert rules (`app/services/alerts.py`); each rule fires at most once per `ALERT_COOLDOWN_SECONDS`.
+3. **`session_broadcast_loop`** sends `snapshot`, `trade_event` and `custom_alerts` messages to every open WebSocket of the session.
 
 ## Sessions and shared state
 

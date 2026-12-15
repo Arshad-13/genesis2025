@@ -32,7 +32,7 @@ python -m pytest tests/requires_services    # needs TimescaleDB, the ingestor an
 - `tests/conftest.py` sets `SECRET_KEY` and `TEST_AUTH_BYPASS=true`, so the app starts without a database or the C++ engine.
 - `tests/synthetic_data.py` generates order-book scenarios for the analytics tests.
 - `pytest.ini` uses `asyncio_mode = auto` and skips `requires_services` by default (`norecursedirs`).
-- On Windows, set `PYTHONIOENCODING=utf-8` if a test crashes on emoji output (P4-8).
+- Importing `app` switches stdout/stderr to UTF-8, so emoji output no longer crashes on Windows (P4-8). Scripts that don't import `app` may still need `PYTHONIOENCODING=utf-8`.
 
 Frontend: `cd frontend && npm run lint && npm run build`. There are no frontend unit tests yet.
 

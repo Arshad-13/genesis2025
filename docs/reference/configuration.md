@@ -52,6 +52,12 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 | `REPLAY_BATCH_SIZE` | `500` | Rows per DB replay fetch |
 | `BACKPRESSURE_THRESHOLD` | `1500` | Above this queue depth, DB replay **drops** the snapshot and pauses 0.5 s |
 
+## Backend — custom alerts
+
+| Variable | Default | Notes |
+|---|---|---|
+| `ALERT_COOLDOWN_SECONDS` | `30` | A matching custom rule fires, and is written to `custom_alert_history`, at most once per this many seconds per session. `0` disables the cooldown |
+
 ## Backend — optional integrations
 
 | Variable | Notes |
@@ -59,6 +65,12 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 | `S3_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` (`us-east-1`) | Upload trade reports to S3 (`app/services/reports.py`). Without them, reports are only stored locally |
 | `ALGORITHM` (`HS256`), `ACCESS_TOKEN_EXPIRE_MINUTES` (`1440`) | JWT settings |
 | `TEST_AUTH_BYPASS` | **Tests only.** `true` skips auth and the DB and C++ connections at startup. Never set it in a deployment |
+
+## Market ingestor
+
+| Variable | Default | Notes |
+|---|---|---|
+| `INGESTOR_QUEUE_MAXSIZE` | `1000` | Snapshots buffered while the backend isn't consuming (about 100 s at 100 ms). When full, the oldest is dropped. Must be ≥ 1 |
 
 ## docker-compose
 
