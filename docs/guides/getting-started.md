@@ -39,7 +39,7 @@ Then open http://localhost:5173, register an account and go to the Dashboard.
 | Check | Command |
 |---|---|
 | Containers are up | `docker compose ps` (from `backend/`) |
-| Backend is alive | `curl http://localhost:8000/health` |
+| Backend is alive | `curl http://localhost:8000/health` (HTTP 503 with `issues` when a database is unreachable) |
 | Backend logs | `docker compose logs -f backend` |
 | API docs | http://localhost:8000/docs |
 
@@ -71,7 +71,7 @@ LIVE has known accuracy issues (P1-5, P2-4).
 | Symptom | Cause / fix |
 |---|---|
 | Backend exits with `SECRET_KEY environment variable is not set` | Set `SECRET_KEY` in `backend/.env` |
-| `UnicodeEncodeError` on Windows | Emoji in log output on a cp1252 console. Run with `PYTHONIOENCODING=utf-8` (P4-8) |
+| `UnicodeEncodeError` on Windows | Fixed (P4-8): the backend and ingestor switch stdout/stderr to UTF-8 at startup. If a script that doesn't import `app` still crashes, run it with `PYTHONIOENCODING=utf-8` |
 | Every API call returns 401 | Log in first. The cookie is httpOnly, and fetches must use `credentials: "include"` |
 | CORS error in the browser | The frontend origin must be `FRONTEND_URL`, `localhost:5173` or `127.0.0.1:5173` |
 | Replay never starts | Database empty, or the pool is exhausted (10 sessions max, P3-1). Check `GET /db/health` |

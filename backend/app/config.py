@@ -61,3 +61,10 @@ ALLOWED_ORIGINS = {
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 }
+
+# --------------------------------------------------
+# Custom alert rules
+# --------------------------------------------------
+# A rule that keeps matching fires (and is written to custom_alert_history) at most once per
+# this many seconds per session. 0 disables the cooldown.
+ALERT_COOLDOWN_SECONDS = float(os.getenv("ALERT_COOLDOWN_SECONDS", "30"))

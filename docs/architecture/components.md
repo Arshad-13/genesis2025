@@ -43,7 +43,9 @@ A Python gRPC server on port 6000 that implements `LiveFeedService` from [`proto
 
 Each Binance message is a complete top-20 snapshot, so the client replaces the book every message, rejects crossed books and
 skips repeated `lastUpdateId`s. The stream carries no exchange time: `exchange_ts` is empty and `ingest_ts` is the UTC receive time.
-Tests: `cd market_ingestor && python -m pytest tests`. Known issue: the queue is unbounded (P4-6).
+The snapshot queue (`SmartQueue`) holds at most `INGESTOR_QUEUE_MAXSIZE` snapshots (default 1000, about 100 s of the stream). When it's
+full, the oldest snapshot is dropped, so a consumer that connects late gets fresh data; `get_stats()` counts the drops.
+Tests: `cd market_ingestor && python -m pytest tests`.
 
 ---
 
@@ -65,7 +67,8 @@ Offline training for the price-direction model that the backend serves.
 **Classes:** 0 = down, 1 = neutral, 2 = up.
 
 **Serving:** `backend/app/services/inference.py` loads `best_deeplob_fold5.pth` and the scaler from the first existing entry in
-`ML_DIR_CANDIDATES` (`<repo>/ml` locally, `/app/ml` in Docker). It keeps a 100-snapshot window per session and also computes input saliency.
+`ML_DIR_CANDIDATES` (`<repo>/ml` locally, `/app/ml` in Docker). It keeps a 100-snapshot window per session (freed when the session ends, not when a socket closes) and also computes input saliency.
+On CUDA the saliency pass runs with cuDNN disabled, because cuDNN's LSTM backward only works in training mode (P4-7).
 
 > ⚠️ The current checkpoints were trained on the old mislabelled CSV (FIX_PLAN P1-4), so predictions are not meaningful
 > until the model is retrained on the corrected file.
@@ -96,7 +99,8 @@ React 19, Vite 7 and React Router 7, with charts from `plotly.js` (via `react-pl
 | `/reports` | `Reports.jsx`: trade reports | `/reports*` |
 
 `/auth` and `/` are public. Every other route is wrapped in `ProtectedRoute`. `contexts/AuthContext.jsx` holds the user and one `sessionId`
-per browser, which every page except MarketPredict shares. Because of that sharing, switching pages can hit the WebSocket replacement race (FIX_PLAN P4-1).
+per browser, which every page except MarketPredict shares. The backend accepts several sockets per session and sends to all of them;
+closing one page's socket doesn't affect the others (FIX_PLAN P4-1).
 
 **Configuration:** `VITE_BACKEND_HTTP` (default `http://localhost:8000`) and optionally `VITE_BACKEND_WS`. Each page reads
 these itself; `src/config/environment.js` exists but nothing imports it (P7-2).

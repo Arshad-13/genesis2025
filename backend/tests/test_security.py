@@ -86,7 +86,11 @@ class TestAuthMiddleware:
 
     def test_public_endpoints_are_unblocked(self, real_client):
         response = real_client.get("/health")
-        assert response.status_code == 200
+        # /health is public: the middleware must not answer 401. Without TEST_AUTH_BYPASS it now probes the
+        # real databases and data freshness and returns 503 when degraded (FIX_PLAN P4-9), which depends on
+        # what this machine runs and on sessions left by earlier tests, so 503 is also acceptable here.
+        assert response.status_code in (200, 503)
+        assert "status" in response.json()
         response = real_client.get("/docs")
         assert response.status_code == 200
 

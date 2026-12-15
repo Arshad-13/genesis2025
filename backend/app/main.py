@@ -46,7 +46,7 @@ from app.services.session_lifecycle import (  # noqa: E402
     cleanup_stale_sessions,
     end_all_sessions,
 )
-from app.state import inference_engine  # noqa: E402
+from app.state import alert_system, inference_engine  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +116,9 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Could not stop all sessions cleanly: {e}")
     
     try:
+        # Write queued custom-alert history, then stop the writer thread
+        await asyncio.to_thread(alert_system.stop)
+
         # Close database connections
         await asyncio.wait_for(close_all_connections(), timeout=3.0)
         logger.info("Database connections closed")
