@@ -45,3 +45,10 @@ MAX_BUFFER_SIZE = int(os.getenv("MAX_BUFFER_SIZE", "100"))
 RAW_QUEUE_SIZE = int(os.getenv("RAW_QUEUE_SIZE", "2000"))
 REPLAY_BATCH_SIZE = int(os.getenv("REPLAY_BATCH_SIZE", "500"))
 BACKPRESSURE_THRESHOLD = int(os.getenv("BACKPRESSURE_THRESHOLD", "1500"))  # 75% of queue size
+
+# --------------------------------------------------
+# Custom alert rules
+# --------------------------------------------------
+# A rule that keeps matching fires (and is written to custom_alert_history) at most once per
+# this many seconds per session. 0 disables the cooldown.
+ALERT_COOLDOWN_SECONDS = float(os.getenv("ALERT_COOLDOWN_SECONDS", "30"))

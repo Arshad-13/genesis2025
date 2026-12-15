@@ -41,7 +41,7 @@ from app.core.database import Base, engine as db_engine  # noqa: E402
 from app.core.db_pool import close_all_connections, get_connection_pool  # noqa: E402
 from app.services.engine_control import initialize_cpp_engine  # noqa: E402
 from app.services.pipeline import live_data_dispatcher, live_grpc_loop  # noqa: E402
-from app.state import inference_engine, session_manager, strategy_manager  # noqa: E402
+from app.state import alert_system, inference_engine, session_manager, strategy_manager  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +111,9 @@ async def lifespan(app: FastAPI):
         pass
     
     try:
+        # Write queued custom-alert history, then stop the writer thread
+        await asyncio.to_thread(alert_system.stop)
+
         # Close database connections
         await asyncio.wait_for(close_all_connections(), timeout=3.0)
         logger.info("Database connections closed")
