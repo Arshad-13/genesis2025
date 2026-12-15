@@ -3,8 +3,8 @@ It replays historical L2 data from TimescaleDB, or streams it live from Binance,
 in a C++ engine with a Python fallback, runs a DeepLOB model for 3-class price-direction prediction, runs four paper-trading
 strategies, detects manipulation patterns and streams everything to a React dashboard over WebSocket.
 
-**Before you trust any number the system produces, read `docs/FIX_PLAN.md`.** The dataset header doesn't match
-its rows, so the trained model and the replay DB have scrambled price and volume columns (Phase 1).
+**Before you trust any number the system produces, read `docs/FIX_PLAN.md`.** The dataset and DB were repaired on
+2026-12-15, but the DeepLOB checkpoints were trained on the old scrambled data until retrained (P1-4).
 
 ## Architecture
 ```
@@ -52,7 +52,7 @@ Full docs: `docs/README.md` (architecture, guides, API, configuration, data mode
 12. **Keep the docs true.** Update the matching `docs/` page in the same change. Add new bugs to `docs/FIX_PLAN.md`, and cross items out (`- [x] ~~…~~ — done <date>`) when fixed.
 
 ## Domain gotchas
-- **CSV layout:** the header says `bid_price_1..10, bid_volume_1..10, …`, but rows are interleaved per level (`bp1,bv1,bp2,bv2,…`). Never select columns by header name (P1-1).
+- **CSV layout:** interleaved per level (`bid_price_1, bid_volume_1, bid_price_2, …, ts`), header and rows agree. Always read columns by name; validate with `backend/scripts/data/fix_dataset.py --check`. Binance depth streams have no exchange time: `exchange_ts` is empty.
 - **`spoofing_risk` is 0–100**, but the strategy threshold (0.6), the regime rule and the UI treat it as 0–1 (P2-1).
 - **One analytics engine is shared by all sessions,** so stateful features mix across sessions (P2-3).
 - **The C++ engine has fewer features than Python** and some formulas differ (P2-5). Code that reads optional fields must handle them being absent.

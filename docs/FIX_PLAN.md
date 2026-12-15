@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phases 1–7 open
+**Progress:** Phase 0 complete · Phase 1: 5/6 done (P1-4 retrain pending) · Phases 2–7 open
 
 ---
 
@@ -41,30 +41,35 @@ The file-system refactor (2026-12-15). Everything here is done; it's listed so t
 The training data, the database and the live feed don't match. Until this phase is done, model
 predictions, replay analytics and strategy P&L are not meaningful.
 
-- [ ] **P1-1 The CSV header doesn't match the row layout.** `data/l2_clean.csv` header says
+- [x] ~~**P1-1 The CSV header doesn't match the row layout.** `data/l2_clean.csv` header says~~
   `bid_price_1..10, bid_volume_1..10, ask_price_1..10, ask_volume_1..10, ts`, but each row is
   interleaved per level: `bp1,bv1,bp2,bv2,…,ap1,av1,…`. Every consumer that trusts the header is wrong.
   - Fix: rewrite the file with a correct header, and validate it (`bid_price_1 < ask_price_1`, prices ≫ volumes).
     `backend/scripts/data/load_l2_data.py` already parses the layout correctly and can serve as the reference.
   - Done when: a check script asserts the spread is positive and every price column is in the price range on a sample of rows.
-- [ ] **P1-2 The database was loaded with scrambled columns.** `scripts/init_database.sh` and `.ps1` `COPY` columns by header position,
+  - ✅ **Done 2026-12-15:** header now matches the interleaved rows. Root cause: `prepare_csv.py` mislabelled the raw export (now fixed). `backend/scripts/data/fix_dataset.py` repaired the file (values byte-for-byte unchanged) and validates any file with `--check`. Original kept as `data/l2_clean.legacy.csv`.
+- [x] ~~**P1-2 The database was loaded with scrambled columns.** `scripts/init_database.sh` and `.ps1` `COPY` columns by header position,~~
   so `l2_orderbook.bid_price_2` holds L1 bid volume, and so on. Depends on P1-1.
   - Fix: reload from the corrected CSV, or load with `load_l2_data.py`. Remove the `KNOWN ISSUE` banner from both scripts.
   - Done when: `SELECT bid_price_1, bid_price_2, ask_price_1 FROM l2_orderbook LIMIT 5` returns three prices in the right order.
-- [ ] **P1-3 Dataset timestamps are wrong.** `ts` runs 1970-01-20 08:48 → 09:03 (seconds parsed as milliseconds).
-  The file has 3,730,871 rows, not the 1.3M the old docs claimed.
+  - ✅ **Done 2026-12-15:** `init_database.*` read the COPY column list from the CSV header and refuse the legacy header. DB reloaded: 3,730,870 rows, 0 crossed or misordered books. The 4 duplicate positional loaders were replaced by one name-based `load_l2_data.py`.
+- [x] ~~**P1-3 Dataset timestamps are wrong.** `ts` runs 1970-01-20 08:48 → 09:03 (seconds parsed as milliseconds).~~
+  The file has 3,730,870 rows, not the 1.3M the old docs claimed.
   - Fix: regenerate `ts` with the correct unit in `backend/scripts/data/prepare_csv.py`, and record the real time span in `data/README.md`.
+  - ✅ **Done 2026-12-15:** the epoch was in **milliseconds** read as microseconds (not seconds as ms). Recovered exactly: data spans 2023-01-09 22:17:40.926 → 2023-01-20 18:10:48.672 UTC.
 - [ ] **P1-4 The model was trained on scrambled features (train/serve skew).** `ml/src/data_loader.py:80` selects
   columns by header name, so the model learned the wrong feature order. The scaler `mean[1]` is ≈19,867, a price, not a volume.
   Live inference (`backend/app/services/inference.py::_extract_features`) supplies the true order, so live z-scores are around −13 to +53.
   Depends on P1-1.
   - Fix: retrain on the corrected CSV. Regenerate `ml/checkpoints/*.pth` and `scaler_params.json`.
   - Done when: scaler means are prices for price columns and volumes for volume columns, and live z-scores are mostly within ±5.
-- [ ] **P1-5 The ingestor merges full snapshots as if they were diffs.** The Binance `depth20@100ms` stream sends complete
+- [x] ~~**P1-5 The ingestor merges full snapshots as if they were diffs.** The Binance `depth20@100ms` stream sends complete~~
   top-20 snapshots, but `market_ingestor/binance_depth.py:16` merges them into persistent dicts. Levels that leave the book are never removed, so the book becomes crossed and stale.
   - Fix: replace the book on every message instead of merging.
-- [ ] **P1-6 `exchange_ts` is the local clock.** `market_ingestor/binance_depth.py:46` sets it to `datetime.utcnow()`.
+  - ✅ **Done 2026-12-15:** `market_ingestor/binance_depth.py` replaces the book on every message, rejects crossed books and skips repeated `lastUpdateId`s. Unit tests in `market_ingestor/tests/`; checked against the live stream (40/40 uncrossed 20-level books).
+- [x] ~~**P1-6 `exchange_ts` is the local clock.** `market_ingestor/binance_depth.py:46` sets it to `datetime.utcnow()`.~~
   - Fix: use the event time from the message, or name the field `received_ts`, so latency metrics are honest.
+  - ✅ **Done 2026-12-15:** the stream has no event time (confirmed in Binance docs and live payload: only `lastUpdateId`, `bids`, `asks`). `exchange_ts` is now empty and `ingest_ts` is the UTC receive time.
 
 ---
 
@@ -103,8 +108,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
   Fix: make mode a per-session setting, or restrict the switch to admins.
 - [ ] **P3-4 Path traversal in strategy profiles.** `backend/app/api/strategy.py:118-121` builds a file path from the user-supplied
   `name`. Fix: validate it against `^[A-Za-z0-9_-]{1,64}$`, then resolve the path and confirm it stays inside `REPORTS_DIR`.
-- [ ] **P3-5 Hard-coded DB credentials in scripts.** `backend/scripts/data/load_l2_data.py:7` and others.
+- [x] ~~**P3-5 Hard-coded DB credentials in scripts.** `backend/scripts/data/load_l2_data.py:7` and others.~~
   Fix: read them from env / `backend/.env`.
+  - ✅ **Done 2026-12-15:** `load_l2_data.py` reads `DB_*` from env/`backend/.env`; the scripts with hard-coded URLs were removed.
 
 ---
 
@@ -140,7 +146,8 @@ predictions, replay analytics and strategy P&L are not meaningful.
   (`ml/src/train.py:55`). Fix: fit the scaler on each training fold only.
 - [ ] **P5-2 Choose the serving checkpoint deliberately.** Serving uses `best_deeplob_fold5.pth` without saying why.
   Record each fold's metrics in `ml/README` or a metrics file, and choose the checkpoint by validation score.
-- [ ] **P5-3 Remove the hard-coded `D:\` paths in `backend/scripts/data/prepare_csv.py:3-4`.** Take arguments instead.
+- [x] ~~**P5-3 Remove the hard-coded `D:\` paths in `backend/scripts/data/prepare_csv.py:3-4`.** Take arguments instead.~~
+  - ✅ **Done 2026-12-15:** `prepare_csv.py` takes `RAW OUT` arguments, uses `unit="ms"` and validates its output.
 
 ---
 
