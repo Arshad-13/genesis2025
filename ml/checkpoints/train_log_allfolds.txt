@@ -1,0 +1,113 @@
+[16:22:56] GPU: NVIDIA GeForce RTX 4060 Laptop GPU
+Loading data from S:/Genesis/genesis2025/data/l2_clean.csv...
+[16:23:05] Generating labels with Dynamic Triple Barrier Method...
+[16:23:06] 3730870 rows -> 373076 windows (stride 10); class balance {'Down': 0.2328, 'Neutral': 0.537, 'Up': 0.2302}
+[16:23:06] === Fold 1: 62181 train / 62179 val windows ===
+[16:23:07] Scaler fitted on rows [0, 621900) -> S:/Genesis/ml-runs/allfolds\scaler_params_fold1.json
+[16:23:24] Fold 1 epoch 1/20 | train loss 0.2683 acc 76.48% | val loss 0.5111 acc 52.07% macro-F1 0.3925 | 0.2 min
+[16:23:37] Fold 1 epoch 2/20 | train loss 0.2168 acc 76.91% | val loss 0.4866 acc 54.40% macro-F1 0.3292 | 0.2 min
+[16:23:51] Fold 1 epoch 3/20 | train loss 0.2070 acc 77.04% | val loss 0.4488 acc 53.95% macro-F1 0.4373 | 0.2 min
+[16:24:04] Fold 1 epoch 4/20 | train loss 0.2032 acc 77.20% | val loss 0.4349 acc 54.78% macro-F1 0.3163 | 0.2 min
+[16:24:18] Fold 1 epoch 5/20 | train loss 0.2001 acc 77.29% | val loss 0.3980 acc 55.94% macro-F1 0.4060 | 0.2 min
+[16:24:33] Fold 1 epoch 6/20 | train loss 0.1992 acc 77.12% | val loss 0.4062 acc 54.08% macro-F1 0.4411 | 0.2 min
+[16:24:47] Fold 1 epoch 7/20 | train loss 0.1977 acc 77.37% | val loss 0.3862 acc 55.09% macro-F1 0.3715 | 0.2 min
+[16:25:02] Fold 1 epoch 8/20 | train loss 0.1967 acc 77.47% | val loss 0.3940 acc 55.47% macro-F1 0.4580 | 0.2 min
+[16:25:17] Fold 1 epoch 9/20 | train loss 0.1951 acc 77.44% | val loss 0.4039 acc 53.75% macro-F1 0.4070 | 0.2 min
+[16:25:31] Fold 1 epoch 10/20 | train loss 0.1945 acc 77.40% | val loss 0.3975 acc 52.74% macro-F1 0.4596 | 0.2 min
+[16:25:46] Fold 1 epoch 11/20 | train loss 0.1935 acc 77.52% | val loss 0.4298 acc 53.97% macro-F1 0.3823 | 0.2 min
+[16:26:00] Fold 1 epoch 12/20 | train loss 0.1925 acc 77.52% | val loss 0.4505 acc 54.81% macro-F1 0.3558 | 0.2 min
+[16:26:00] Early stopping at epoch 12
+[16:26:00] Fold 1 done: best epoch 7, val acc 55.09%, macro-F1 0.3715
+Best-epoch confusion matrix (rows true Down/Neutral/Up, cols predicted):
+[[ 4097 10258    80]
+ [ 3560 29597   568]
+ [ 1270 12188   561]]
+[16:26:00] === Fold 2: 124360 train / 62179 val windows ===
+[16:26:03] Scaler fitted on rows [0, 1243690) -> S:/Genesis/ml-runs/allfolds\scaler_params_fold2.json
+[16:26:29] Fold 2 epoch 1/20 | train loss 0.3405 acc 65.64% | val loss 0.5327 acc 39.70% macro-F1 0.2075 | 0.4 min
+[16:26:54] Fold 2 epoch 2/20 | train loss 0.2866 acc 67.64% | val loss 0.4880 acc 37.40% macro-F1 0.3252 | 0.4 min
+[16:27:20] Fold 2 epoch 3/20 | train loss 0.2778 acc 67.99% | val loss 0.4508 acc 45.53% macro-F1 0.4336 | 0.4 min
+[16:27:45] Fold 2 epoch 4/20 | train loss 0.2737 acc 68.42% | val loss 0.4470 acc 46.31% macro-F1 0.4436 | 0.4 min
+[16:28:11] Fold 2 epoch 5/20 | train loss 0.2723 acc 68.47% | val loss 0.4873 acc 39.21% macro-F1 0.3588 | 0.4 min
+[16:28:36] Fold 2 epoch 6/20 | train loss 0.2710 acc 68.63% | val loss 0.4603 acc 44.15% macro-F1 0.3698 | 0.4 min
+[16:29:02] Fold 2 epoch 7/20 | train loss 0.2702 acc 68.59% | val loss 0.4784 acc 43.54% macro-F1 0.3531 | 0.4 min
+[16:29:28] Fold 2 epoch 8/20 | train loss 0.2698 acc 68.58% | val loss 0.4555 acc 45.11% macro-F1 0.4284 | 0.4 min
+[16:29:53] Fold 2 epoch 9/20 | train loss 0.2689 acc 68.70% | val loss 0.4452 acc 46.31% macro-F1 0.4553 | 0.4 min
+[16:30:19] Fold 2 epoch 10/20 | train loss 0.2684 acc 68.77% | val loss 0.4435 acc 46.53% macro-F1 0.4592 | 0.4 min
+[16:30:45] Fold 2 epoch 11/20 | train loss 0.2676 acc 68.70% | val loss 0.4625 acc 41.10% macro-F1 0.3849 | 0.4 min
+[16:31:11] Fold 2 epoch 12/20 | train loss 0.2669 acc 68.73% | val loss 0.4450 acc 46.53% macro-F1 0.4394 | 0.4 min
+[16:31:37] Fold 2 epoch 13/20 | train loss 0.2667 acc 68.75% | val loss 0.4841 acc 43.96% macro-F1 0.3600 | 0.4 min
+[16:32:03] Fold 2 epoch 14/20 | train loss 0.2664 acc 68.82% | val loss 0.4461 acc 46.20% macro-F1 0.4619 | 0.4 min
+[16:32:30] Fold 2 epoch 15/20 | train loss 0.2655 acc 68.69% | val loss 0.4481 acc 46.64% macro-F1 0.4519 | 0.4 min
+[16:32:30] Early stopping at epoch 15
+[16:32:30] Fold 2 done: best epoch 10, val acc 46.53%, macro-F1 0.4592
+Best-epoch confusion matrix (rows true Down/Neutral/Up, cols predicted):
+[[ 7427  5121  6197]
+ [ 5385 12769  6440]
+ [ 4520  5584  8736]]
+[16:32:30] === Fold 3: 186539 train / 62179 val windows ===
+[16:32:32] Scaler fitted on rows [0, 1865480) -> S:/Genesis/ml-runs/allfolds\scaler_params_fold3.json
+[16:33:10] Fold 3 epoch 1/20 | train loss 0.3582 acc 58.65% | val loss 0.4208 acc 49.68% macro-F1 0.4519 | 0.6 min
+[16:33:49] Fold 3 epoch 2/20 | train loss 0.3310 acc 61.09% | val loss 0.4223 acc 49.07% macro-F1 0.3801 | 0.6 min
+[16:34:27] Fold 3 epoch 3/20 | train loss 0.3288 acc 61.31% | val loss 0.4197 acc 49.85% macro-F1 0.4763 | 0.6 min
+[16:35:05] Fold 3 epoch 4/20 | train loss 0.3275 acc 61.39% | val loss 0.4211 acc 49.93% macro-F1 0.4371 | 0.6 min
+[16:35:45] Fold 3 epoch 5/20 | train loss 0.3265 acc 61.56% | val loss 0.4126 acc 50.77% macro-F1 0.4578 | 0.7 min
+[16:36:26] Fold 3 epoch 6/20 | train loss 0.3260 acc 61.62% | val loss 0.4141 acc 50.53% macro-F1 0.4421 | 0.7 min
+[16:37:05] Fold 3 epoch 7/20 | train loss 0.3255 acc 61.70% | val loss 0.4134 acc 50.66% macro-F1 0.4833 | 0.7 min
+[16:37:44] Fold 3 epoch 8/20 | train loss 0.3248 acc 61.71% | val loss 0.4133 acc 50.41% macro-F1 0.4776 | 0.6 min
+[16:38:24] Fold 3 epoch 9/20 | train loss 0.3240 acc 61.78% | val loss 0.4125 acc 50.84% macro-F1 0.4671 | 0.7 min
+[16:39:03] Fold 3 epoch 10/20 | train loss 0.3236 acc 61.71% | val loss 0.4140 acc 50.79% macro-F1 0.4625 | 0.6 min
+[16:39:42] Fold 3 epoch 11/20 | train loss 0.3234 acc 61.80% | val loss 0.4208 acc 49.07% macro-F1 0.3713 | 0.6 min
+[16:40:22] Fold 3 epoch 12/20 | train loss 0.3227 acc 61.86% | val loss 0.4140 acc 50.72% macro-F1 0.4665 | 0.7 min
+[16:41:01] Fold 3 epoch 13/20 | train loss 0.3224 acc 61.83% | val loss 0.4148 acc 50.85% macro-F1 0.4716 | 0.7 min
+[16:41:41] Fold 3 epoch 14/20 | train loss 0.3222 acc 61.91% | val loss 0.4130 acc 50.70% macro-F1 0.4469 | 0.7 min
+[16:41:41] Early stopping at epoch 14
+[16:41:41] Fold 3 done: best epoch 9, val acc 50.84%, macro-F1 0.4671
+Best-epoch confusion matrix (rows true Down/Neutral/Up, cols predicted):
+[[ 5701  8089  2915]
+ [ 4404 19791  4489]
+ [ 3354  7318  6118]]
+[16:41:41] === Fold 4: 248718 train / 62179 val windows ===
+[16:41:46] Scaler fitted on rows [0, 2487270) -> S:/Genesis/ml-runs/allfolds\scaler_params_fold4.json
+[16:42:37] Fold 4 epoch 1/20 | train loss 0.3916 acc 55.88% | val loss 0.4158 acc 50.21% macro-F1 0.4773 | 0.9 min
+[16:43:27] Fold 4 epoch 2/20 | train loss 0.3553 acc 58.06% | val loss 0.4031 acc 52.43% macro-F1 0.4881 | 0.8 min
+[16:44:16] Fold 4 epoch 3/20 | train loss 0.3503 acc 58.65% | val loss 0.3974 acc 52.47% macro-F1 0.4649 | 0.8 min
+[16:45:06] Fold 4 epoch 4/20 | train loss 0.3489 acc 58.75% | val loss 0.3988 acc 52.70% macro-F1 0.4709 | 0.8 min
+[16:45:56] Fold 4 epoch 5/20 | train loss 0.3482 acc 58.90% | val loss 0.3941 acc 52.85% macro-F1 0.4911 | 0.8 min
+[16:46:45] Fold 4 epoch 6/20 | train loss 0.3474 acc 58.93% | val loss 0.3956 acc 52.25% macro-F1 0.4473 | 0.8 min
+[16:47:35] Fold 4 epoch 7/20 | train loss 0.3468 acc 58.99% | val loss 0.3983 acc 52.70% macro-F1 0.4964 | 0.8 min
+[16:48:24] Fold 4 epoch 8/20 | train loss 0.3465 acc 58.98% | val loss 0.3949 acc 52.48% macro-F1 0.4579 | 0.8 min
+[16:49:13] Fold 4 epoch 9/20 | train loss 0.3461 acc 58.97% | val loss 0.3991 acc 52.76% macro-F1 0.4764 | 0.8 min
+[16:50:02] Fold 4 epoch 10/20 | train loss 0.3456 acc 59.04% | val loss 0.4095 acc 51.73% macro-F1 0.5053 | 0.8 min
+[16:50:02] Early stopping at epoch 10
+[16:50:02] Fold 4 done: best epoch 5, val acc 52.85%, macro-F1 0.4911
+Best-epoch confusion matrix (rows true Down/Neutral/Up, cols predicted):
+[[ 8430  5743  2258]
+ [ 6519 19427  3588]
+ [ 4181  7031  5002]]
+[16:50:03] === Fold 5: 310897 train / 62179 val windows ===
+[16:50:05] Scaler fitted on rows [0, 3109060) -> S:/Genesis/ml-runs/allfolds\scaler_params_fold5.json
+[16:51:06] Fold 5 epoch 1/20 | train loss 0.3917 acc 54.92% | val loss 0.3443 acc 59.81% macro-F1 0.4044 | 1.0 min
+[16:52:07] Fold 5 epoch 2/20 | train loss 0.3610 acc 57.14% | val loss 0.3340 acc 60.63% macro-F1 0.4591 | 1.0 min
+[16:53:09] Fold 5 epoch 3/20 | train loss 0.3588 acc 57.43% | val loss 0.3350 acc 60.81% macro-F1 0.4783 | 1.0 min
+[16:54:10] Fold 5 epoch 4/20 | train loss 0.3576 acc 57.57% | val loss 0.3397 acc 60.72% macro-F1 0.4628 | 1.0 min
+[16:55:11] Fold 5 epoch 5/20 | train loss 0.3567 acc 57.72% | val loss 0.3333 acc 60.99% macro-F1 0.5101 | 1.0 min
+[16:56:12] Fold 5 epoch 6/20 | train loss 0.3560 acc 57.78% | val loss 0.3351 acc 60.28% macro-F1 0.5187 | 1.0 min
+[16:57:13] Fold 5 epoch 7/20 | train loss 0.3554 acc 57.91% | val loss 0.3321 acc 61.00% macro-F1 0.5104 | 1.0 min
+[16:58:14] Fold 5 epoch 8/20 | train loss 0.3551 acc 57.89% | val loss 0.3398 acc 60.70% macro-F1 0.5230 | 1.0 min
+[16:59:15] Fold 5 epoch 9/20 | train loss 0.3546 acc 57.95% | val loss 0.3334 acc 61.12% macro-F1 0.4723 | 1.0 min
+[17:00:16] Fold 5 epoch 10/20 | train loss 0.3540 acc 57.95% | val loss 0.3328 acc 61.10% macro-F1 0.4712 | 1.0 min
+[17:01:18] Fold 5 epoch 11/20 | train loss 0.3536 acc 58.03% | val loss 0.3302 acc 61.33% macro-F1 0.4807 | 1.0 min
+[17:02:19] Fold 5 epoch 12/20 | train loss 0.3532 acc 58.09% | val loss 0.3319 acc 61.27% macro-F1 0.4993 | 1.0 min
+[17:03:20] Fold 5 epoch 13/20 | train loss 0.3529 acc 58.04% | val loss 0.3353 acc 60.86% macro-F1 0.5312 | 1.0 min
+[17:04:21] Fold 5 epoch 14/20 | train loss 0.3523 acc 58.12% | val loss 0.3375 acc 60.60% macro-F1 0.5324 | 1.0 min
+[17:05:23] Fold 5 epoch 15/20 | train loss 0.3521 acc 58.21% | val loss 0.3348 acc 61.08% macro-F1 0.5034 | 1.0 min
+[17:06:24] Fold 5 epoch 16/20 | train loss 0.3517 acc 58.22% | val loss 0.3316 acc 61.20% macro-F1 0.5010 | 1.0 min
+[17:06:24] Early stopping at epoch 16
+[17:06:24] Fold 5 done: best epoch 11, val acc 61.33%, macro-F1 0.4807
+Best-epoch confusion matrix (rows true Down/Neutral/Up, cols predicted):
+[[ 3648  8603  1124]
+ [ 2531 31009  2415]
+ [ 1182  8192  3475]]
+[17:06:24] Served fold: 4 (highest validation macro-F1 of the folds in metrics.json). scaler_params.json = scaler_params_fold4.json
+[17:06:24] Training complete.

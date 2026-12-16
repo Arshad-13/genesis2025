@@ -95,7 +95,7 @@ Offline training for the price-direction model that the backend serves.
 | `src/train.py` | 5-fold `TimeSeriesSplit` with a scaler fitted per fold, focal loss (γ=2), Adam (lr 1e-3), up to 20 epochs with early stopping, window stride 10. `--folds`, `--resume`, `--benchmark`. Saves `best_deeplob_fold{k}.pth`, `scaler_params_fold{k}.json`, `metrics.json` |
 | `src/evaluate.py`, `src/save_scaler.py`, `src/test_training.py` | Evaluation plots, scaler export, quick training smoke test |
 | `src/paths.py` | Dataset and checkpoint locations (env overrides: `GENESIS_DATASET`, `GENESIS_CKPT_DIR`) |
-| `checkpoints/` | `best_deeplob_fold5.pth` + `scaler_params.json` (the served pair; = `scaler_params_fold5.json`), `metrics.json`, `train_log_fold5.txt` |
+| `checkpoints/` | `best_deeplob_fold5.pth` + `scaler_params.json` (the served pair; = `scaler_params_fold5.json`), `metrics.json` (all five folds), `train_log_allfolds.txt` |
 
 **Input contract:** a tensor of shape `(N, 1, 100, 40)`: 100 snapshots × 40 features per snapshot, ordered
 `[bid_price_i, bid_volume_i, ask_price_i, ask_volume_i]` for levels i = 1..10, z-scored with `scaler_params.json`.
@@ -105,15 +105,16 @@ Offline training for the price-direction model that the backend serves.
 `ML_DIR_CANDIDATES` (`<repo>/ml` locally, `/app/ml` in Docker). It keeps a 100-snapshot window per session (freed when the session ends, not when a socket closes) and also computes input saliency.
 On CUDA the saliency pass runs with cuDNN disabled, because cuDNN's LSTM backward only works in training mode (P4-7).
 
-The served checkpoint was retrained on the corrected CSV (December 2026). Validation accuracy is 60.84% against a 57.82%
-always-Neutral baseline, with macro-F1 0.465. It predicts Neutral 78% of the time, so its output is a weak signal. Details and
+The served checkpoint (fold 5, the latest fold) was retrained on the corrected CSV on a GPU (December 2026). Validation
+accuracy is 61.31% against a 57.82% always-Neutral baseline, with macro-F1 0.481. It predicts Neutral 77% of the time, so its
+output is a weak signal. Across all five walk-forward folds it beats the baseline by 0.8–7 points. Details and
 caveats: [`ml/README.md`](../../ml/README.md).
 
 **Train:**
 ```bash
 cd ml/src
-python train.py --folds 5 --threads 12   # fold 5 only (served), ~1-1.7 h on CPU
-python train.py                          # all 5 folds, ~5.2 h on CPU
+python train.py                          # all 5 folds: <=1 h on a GPU, ~5.2 h on CPU; serves the latest fold
+python train.py --folds 5 --threads 12   # fold 5 only (served), ~20 min GPU / 1-1.7 h CPU
 python save_scaler.py --fold 5 --check   # confirm the scaler matches the data and fold
 ```
 

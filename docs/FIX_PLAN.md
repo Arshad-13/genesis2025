@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2 complete · Phase 3 complete · Phase 4 complete · Phase 5: 2/3 (P5-2 partly done) · Phase 6 complete · Phase 7 complete
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2 complete · Phase 3 complete · Phase 4 complete · Phase 5 complete · Phase 6 complete · Phase 7 complete
 
 ---
 
@@ -266,11 +266,16 @@ predictions, replay analytics and strategy P&L are not meaningful.
   (`ml/src/train.py:55`). Fix: fit the scaler on each training fold only.
   - ✅ **Done 2026-12-16:** `train.py` fits a z-score per fold on the rows that fold's training windows read, and writes
     `scaler_params_fold{k}.json`. Windows are built lazily. `--resume` continues a killed run from the last epoch.
-- [ ] **P5-2 Choose the serving checkpoint deliberately.** Serving uses `best_deeplob_fold5.pth` without saying why.
+- [x] ~~**P5-2 Choose the serving checkpoint deliberately.** Serving uses `best_deeplob_fold5.pth` without saying why.~~
   Record each fold's metrics in `ml/README` or a metrics file, and choose the checkpoint by validation score.
   - 🟡 **Partly done 2026-12-16:** `train.py` records per-fold metrics in `ml/checkpoints/metrics.json` and picks the served fold
     by validation macro-F1 (or `--serve-fold`). Only fold 5 has been trained: all five folds take ≈5.2 h on CPU. Still to do: run
     `python train.py` (all folds) and compare.
+  - ✅ **Done 2026-12-16:** all five folds trained on the GPU (41 min). Accuracy beats the always-Neutral baseline on every
+    fold (+0.8, +7.0, +4.7, +5.3, +3.5 points; macro-F1 0.37–0.49). `train.py` now serves the **latest** fold by default,
+    not the best macro-F1: each fold is scored on a different period, and the Neutral share swings from 40% to 58%, so
+    cross-fold scores mostly compare markets. The GPU fold 5 replaced the CPU one (same block: acc 61.31% vs 60.84%,
+    macro-F1 0.481 vs 0.465; identical scaler). Fold table in `ml/README.md`; folds 1–4 checkpoints aren't committed.
 - [x] ~~**P5-3 Remove the hard-coded `D:\` paths in `backend/scripts/data/prepare_csv.py:3-4`.** Take arguments instead.~~
   - ✅ **Done 2026-12-15:** `prepare_csv.py` takes `RAW OUT` arguments, uses `unit="ms"` and validates its output.
 
