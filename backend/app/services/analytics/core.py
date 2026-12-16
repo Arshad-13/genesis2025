@@ -669,6 +669,7 @@ class AnalyticsEngine:
         self.current_bucket_buy = 0
         self.current_bucket_sell = 0
         self.bucket_history = deque(maxlen=50) # Rolling window of Order Imbalances (OI)
+        self.last_vpin = 0.0  # held between bucket completions (FIX_PLAN P2-11)
         
         # Liquidity Gap Tracking
         self.gap_history = deque(maxlen=100)
@@ -1189,7 +1190,6 @@ class AnalyticsEngine:
         trade_volume = snapshot.get('trade_volume', 0)
         trade_price = snapshot.get('last_trade_price', mid_price)
 
-        vpin = 0
         trade_side = None
         effective_spread = 0
         realized_spread = 0
@@ -1243,7 +1243,7 @@ class AnalyticsEngine:
 
                 # Calculate V-PIN as average of recent bucket imbalances
                 if len(self.bucket_history) >= 10:  # Need sufficient history
-                    vpin = np.mean(self.bucket_history)
+                    self.last_vpin = float(np.mean(self.bucket_history))
 
                 # Reset bucket
                 self.current_bucket_vol = 0
@@ -1253,7 +1253,13 @@ class AnalyticsEngine:
         snapshot['spread'] = round(spread, 4)
         snapshot['obi'] = round(obi, 4)
         snapshot['ofi'] = round(ofi_normalized, 4)
+        # VPIN needs trade prints. The L2 replay and the Binance depth stream carry none, so it stays 0 there and
+        # vpin_available is False; the UI shows "n/a" instead of a misleading 0 (FIX_PLAN P2-11). It used to be
+        # non-zero only on the snapshot that completed a bucket; the last value is now held until the next one.
+        vpin_available = len(self.bucket_history) >= 10
+        vpin = self.last_vpin if vpin_available else 0.0
         snapshot['vpin'] = round(vpin, 4) # Feature H (Priority #14)
+        snapshot['vpin_available'] = vpin_available
         snapshot['microprice'] = round(core['microprice'], 2)
         snapshot['divergence'] = round(core['divergence'], 4)
         snapshot['directional_prob'] = round(core['directional_prob'], 1)

@@ -159,7 +159,7 @@ UTC, Python engine and the served DeepLOB). Entry thresholds sit near the 98thâ€
 | `spoof_threshold` | 0.3 | 99th pct 0.30, 99.9th 0.45 | 0.6 (never reached) |
 | `z_score_threshold` | 2.5 | \|z\| > 2.5 on 7.5% of snapshots | 2.0 (16%) |
 | `stop_loss_pct` / `take_profit_pct` | 0.10% / 0.15% | 3-minute \|return\| 90th pct 0.14%, 99th 0.21% | 1.5% / 3% (never reached) |
-| `vpin_max` | 0.7 | VPIN is always 0 on the replay: it needs trade prints, which the L2 data lacks | unchanged |
+| `vpin_max` | 0.7 | VPIN is 0 (`vpin_available` false) on the replay and the live depth feed: it needs trade prints, which neither has | unchanged |
 
 Re-measure if the model, the analytics formulas or the market change:
 

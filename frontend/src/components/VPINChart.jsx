@@ -5,10 +5,11 @@ export default function VPINChart({ data, isModal = false }) {
   const chartData = useMemo(() => {
     if (!data || data.length === 0) return null;
     
-    // Filter for snapshots that have V-PIN data
-    const vpinData = data.filter(d => d.vpin !== undefined);
-    
-    if (vpinData.length === 0) return null;
+    // Only snapshots with a real V-PIN: it needs trade prints, which the L2 replay and the
+    // Binance depth feed don't carry (vpin_available false; FIX_PLAN P2-11)
+    const vpinData = data.filter(d => d.vpin !== undefined && d.vpin_available !== false);
+
+    if (vpinData.length === 0) return { unavailable: data.some(d => d.vpin_available === false) };
     
     // For small view, only show last 50 data points for stability
     // For modal, show all data
@@ -35,7 +36,10 @@ export default function VPINChart({ data, isModal = false }) {
     };
   }, [data, isModal]);
 
-  if (!chartData) {
+  if (!chartData || chartData.unavailable !== undefined) {
+    const message = chartData?.unavailable
+      ? "V-PIN n/a: this feed has no trade prints"
+      : "Waiting for V-PIN data...";
     return (
       <div style={{ 
         display: 'flex', 
@@ -45,7 +49,7 @@ export default function VPINChart({ data, isModal = false }) {
         color: '#6b7280',
         fontSize: '0.875rem'
       }}>
-        Waiting for V-PIN data...
+        {message}
       </div>
     );
   }

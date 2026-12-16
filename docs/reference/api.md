@@ -207,7 +207,7 @@ A processed snapshot has these fields:
 | Group | Fields |
 |---|---|
 | Book | `timestamp`, `bids` and `asks` (`[[price, volume], ...]`, 10 levels), `best_bid`, `best_ask`, `q_bid`, `q_ask`, `mid_price`, `spread` |
-| Microstructure | `ofi` (−1..1), `obi` (−1..1), `microprice`, `divergence`, `directional_prob` (percent), `vpin`, `volatility_10s`, `volatility_60s`, `volatility_300s`, `garch_volatility`, `volume_volatility` |
+| Microstructure | `ofi` (−1..1), `obi` (−1..1), `microprice`, `divergence`, `directional_prob` (percent), `vpin` and `vpin_available` (VPIN needs trade prints; on the L2 replay and the Binance depth feed it is 0 and `vpin_available` is false), `volatility_10s`, `volatility_60s`, `volatility_300s`, `garch_volatility`, `volume_volatility` |
 | Trades | `trade_side`, `trade_classified`, `effective_spread`, `realized_spread` |
 | Regime | `regime` (KMeans cluster rank 0–3) and `regime_label`, its name (`Calm`, `Stressed`, `Execution Hot`, `Manipulation Suspected`); they always agree. `regime_rule`: a separate rule-based label (`Manipulated` if `spoofing_risk` > 0.6, else `Stressed` if spread z > 2 or `volatility_10s` > 2.5, else `Trending` if `vpin` > 0.5 or \|`ofi`\| > 0.4, else `Calm`) |
 | Detection | `spoofing_risk` (**0–1**), `anomalies` (list of `{type, severity, message, ...}`; `severity` is always lowercase `low`/`medium`/`high`/`critical`), `liquidity_gaps`, `gap_count`, `gap_severity_score` |

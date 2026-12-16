@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3 complete · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 3/4 · Phase 7 complete
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 10/11 · Phase 3 complete · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 3/4 · Phase 7 complete
 
 ---
 
@@ -111,9 +111,13 @@ predictions, replay analytics and strategy P&L are not meaningful.
   - ✅ **Done 2026-12-16:** `AlertManager.escalate_severity` counts occurrences within `escalation_window_seconds` (60 s);
     `alert_counts` stays as the lifetime total for stats. Test: `test_escalation_resets_after_quiet_window`.
 - [ ] **P2-10 The C++ engine does not make the backend faster.** It computes only the cheap core; the Python-only part (KMeans, detectors, GARCH) still runs per snapshot. `POST /engine/benchmark` measured C++ (gRPC round trip) at 0.28× the Python engine's speed on Docker Desktop/Windows. Fix: measure in the Linux deployment; then either move more of the Python-only part to C++ or drop the C++ path.
-- [ ] **P2-11 VPIN is always 0 on replay.** VPIN buckets need trade prints, and the L2 dataset has none (max 0.0 over 60k
+- [x] ~~**P2-11 VPIN is always 0 on replay.** VPIN buckets need trade prints, and the L2 dataset has none (max 0.0 over 60k~~
   snapshots), so `vpin` and anything built on it (`vpin_max`, VPIN alerts) do nothing in REPLAY. Either estimate volume from
   book changes or hide VPIN when there are no trades.
+  - ✅ **Done 2026-12-16 (by hiding it):** snapshots carry `vpin_available` (true once 10 trade-volume buckets exist); without
+    trades `vpin` is 0 and the VPIN chart shows "n/a: this feed has no trade prints". Also fixed: VPIN was non-zero only on the
+    snapshot that completed a bucket; the last value is now held. The live Binance depth stream has no trades either.
+    Estimating volume from book changes is not done. Tests: `tests/test_vpin.py`.
 
 ---
 
