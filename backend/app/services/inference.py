@@ -8,7 +8,7 @@ import json
 from collections import deque
 import logging
 
-from app.config import ML_DIR_CANDIDATES
+from app.config import INFERENCE_THREADS, ML_DIR_CANDIDATES, SALIENCY_INTERVAL_SECONDS
 
 # The model definition lives in <ml>/src/model.py (repo: ml/, Docker image: /app/ml/).
 for _ml_dir in ML_DIR_CANDIDATES:
@@ -86,6 +86,14 @@ class ModelInference:
         # Rate limiting for inference
         self.last_inference_time = {}
         self.min_inference_interval = 0.1  # 100ms between predictions (10 predictions/sec max)
+
+        # Saliency at most every SALIENCY_INTERVAL_SECONDS per session (FIX_PLAN P7-13)
+        self.saliency_interval = SALIENCY_INTERVAL_SECONDS
+        self.last_saliency_time = {}
+        self.last_top_features = {}
+
+        if INFERENCE_THREADS:
+            torch.set_num_threads(INFERENCE_THREADS)  # process-wide; see config.INFERENCE_THREADS
         
         self.load_resources(model_path, scaler_path)
 
@@ -96,6 +104,7 @@ class ModelInference:
                 stats = json.load(f)
                 self.mean = np.array(stats['mean'])
                 self.std = np.array(stats['std'])
+                self._std_safe = np.where(self.std == 0, 1.0, self.std)  # avoid division by zero
             logger.info("✅ Scaler statistics loaded.")
             
             # Load Model
@@ -157,13 +166,10 @@ class ModelInference:
         features = self._extract_features(snapshot)
         
         # Normalize
-        # Avoid division by zero
-        std_safe = self.std.copy()
-        std_safe[std_safe == 0] = 1.0
-        features_norm = (features - self.mean) / std_safe
-        
+        features_norm = (features - self.mean) / self._std_safe
+
         self.session_buffers[session_id].append(features_norm)
-        
+
         # Need exactly 100 samples
         if len(self.session_buffers[session_id]) < 100:
             return None
@@ -172,37 +178,47 @@ class ModelInference:
         input_np = np.array(list(self.session_buffers[session_id]))
         input_tensor = torch.FloatTensor(input_np).unsqueeze(0).unsqueeze(0).to(self.device)
         
-        # Calculate prediction and saliency
-        top_features = []
-        try:
-            with torch.enable_grad(), _saliency_backend(self.device):
-                input_tensor_grad = input_tensor.clone().detach().requires_grad_(True)
-                output = self.model(input_tensor_grad)
-                probs_tensor = torch.softmax(output, dim=1)
-                probs = probs_tensor.detach().cpu().numpy()[0]
+        # Saliency needs a backward pass (~2x the forward cost): at most once per saliency_interval per
+        # session; in between, a forward pass only and the last top features (FIX_PLAN P7-13).
+        last_saliency = self.last_saliency_time.get(session_id)
+        want_saliency = last_saliency is None or current_time - last_saliency >= self.saliency_interval
+        top_features = self.last_top_features.get(session_id, [])
+        probs = None
+        if not want_saliency:
+            with torch.inference_mode():
+                probs = torch.softmax(self.model(input_tensor), dim=1).cpu().numpy()[0]
+        else:
+            try:
+                with torch.enable_grad(), _saliency_backend(self.device):
+                    input_tensor_grad = input_tensor.clone().detach().requires_grad_(True)
+                    output = self.model(input_tensor_grad)
+                    probs_tensor = torch.softmax(output, dim=1)
+                    probs = probs_tensor.detach().cpu().numpy()[0]
                 
-                max_class_idx = int(torch.argmax(probs_tensor[0]))
-                self.model.zero_grad()
-                probs_tensor[0, max_class_idx].backward()
+                    max_class_idx = int(torch.argmax(probs_tensor[0]))
+                    self.model.zero_grad()
+                    probs_tensor[0, max_class_idx].backward()
                 
-                grads = input_tensor_grad.grad.data.abs().squeeze().cpu().numpy()
-                feature_importance = np.mean(grads, axis=0)
+                    grads = input_tensor_grad.grad.data.abs().squeeze().cpu().numpy()
+                    feature_importance = np.mean(grads, axis=0)
                 
-                importance_sum = np.sum(feature_importance)
-                if importance_sum > 1e-8:
-                    feature_importance = feature_importance / importance_sum
+                    importance_sum = np.sum(feature_importance)
+                    if importance_sum > 1e-8:
+                        feature_importance = feature_importance / importance_sum
                 
-                top_indices = np.argsort(feature_importance)[-5:][::-1]
-                top_features = [
-                    {"name": FEATURE_NAMES[idx], "weight": float(feature_importance[idx])}
-                    for idx in top_indices
-                ]
-        except Exception as grad_err:
-            logger.warning(f"Failed to calculate saliency: {grad_err}")
-            # Fallback to no-grad forward pass
-            with torch.no_grad():
-                output = self.model(input_tensor)
-                probs = torch.softmax(output, dim=1).cpu().numpy()[0]
+                    top_indices = np.argsort(feature_importance)[-5:][::-1]
+                    top_features = [
+                        {"name": FEATURE_NAMES[idx], "weight": float(feature_importance[idx])}
+                        for idx in top_indices
+                    ]
+                    self.last_saliency_time[session_id] = current_time
+                    self.last_top_features[session_id] = top_features
+            except Exception as grad_err:
+                logger.warning(f"Failed to calculate saliency: {grad_err}")
+                # Fallback to no-grad forward pass
+                with torch.no_grad():
+                    output = self.model(input_tensor)
+                    probs = torch.softmax(output, dim=1).cpu().numpy()[0]
         
         # Update last inference time
         self.last_inference_time[session_id] = current_time
@@ -246,9 +262,7 @@ class ModelInference:
             
             # Extract and normalize features
             features = self._extract_features(snapshot)
-            std_safe = self.std.copy()
-            std_safe[std_safe == 0] = 1.0
-            features_norm = (features - self.mean) / std_safe
+            features_norm = (features - self.mean) / self._std_safe
             
             self.session_buffers[session_id].append(features_norm)
             
@@ -325,6 +339,8 @@ class ModelInference:
         
         if session_id in self.last_inference_time:
             del self.last_inference_time[session_id]
+        self.last_saliency_time.pop(session_id, None)
+        self.last_top_features.pop(session_id, None)
     
     def get_stats(self) -> dict:
         """Get inference service statistics."""

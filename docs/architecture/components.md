@@ -104,6 +104,8 @@ Offline training for the price-direction model that the backend serves.
 **Serving:** `backend/app/services/inference.py` loads `best_deeplob_fold5.pth` and the scaler from the first existing entry in
 `ML_DIR_CANDIDATES` (`<repo>/ml` locally, `/app/ml` in Docker). It keeps a 100-snapshot window per session (freed when the session ends, not when a socket closes) and also computes input saliency.
 On CUDA the saliency pass runs with cuDNN disabled, because cuDNN's LSTM backward only works in training mode (P4-7).
+Saliency runs at most every `SALIENCY_INTERVAL_SECONDS` (1 s) per session; other predictions are a forward pass under
+`torch.inference_mode` and reuse the last top features. torch uses `INFERENCE_THREADS` (2) threads (FIX_PLAN P7-13).
 
 The served checkpoint (fold 5, the latest fold) was retrained on the corrected CSV on a GPU (December 2026). Validation
 accuracy is 61.31% against a 57.82% always-Neutral baseline, with macro-F1 0.481. It predicts Neutral 77% of the time, so its

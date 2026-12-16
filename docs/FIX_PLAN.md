@@ -388,3 +388,13 @@ predictions, replay analytics and strategy P&L are not meaningful.
     before the WebSocket had created the session, got a 404 and never retried, so the seek bar had no range on a fresh
     session (now retries for 10 s); four components used styled-jsx `<style jsx>`, which isn't installed (React warned;
     now plain `<style>`, same global CSS); "Order Book Imsbalance" typo.
+- [x] ~~**P7-13 DeepLOB inference oversubscribes the CPU and computes saliency on every prediction.** torch's default thread
+  count (one per host core: 16–24 here) ignores the backend container's 2-CPU limit, and every prediction ran a saliency
+  backward pass that only the Microstructure Lab shows.~~
+  - ✅ **Done 2026-12-16:** `INFERENCE_THREADS` (default 2) sets torch's thread count; saliency runs at most every
+    `SALIENCY_INTERVAL_SECONDS` (default 1 s) per session, other predictions are forward-only (`torch.inference_mode`) and
+    reuse the last top features; the scaler's safe std is computed once. Back-to-back in the container (2 CPUs): forward +
+    saliency 49 ms mean at 16 threads → 2.7 ms at 2; forward only 0.9 ms. At the data's rate (1 snapshot / 0.25 s, 141
+    predictions): mean 6.07 → 2.5–2.8 ms, max 172 → 16–23 ms; 1 and 2 threads are equal there (the remaining ~2 ms is waking
+    the idle process). Probabilities are bit-identical across thread counts; the forward-only and saliency paths agree to
+    ~3e-8. `scripts/benchmark/inference_bench.py`; test `test_saliency_is_throttled_and_probabilities_match`.

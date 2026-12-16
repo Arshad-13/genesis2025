@@ -90,3 +90,35 @@ def test_app_import_survives_cp1252_console(args):
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")[-2000:]
     assert b"UnicodeEncodeError" not in proc.stderr
     assert "✅ import ok utf-8" in proc.stdout.decode("utf-8")
+
+
+def test_saliency_is_throttled_and_probabilities_match(inference):
+    """FIX_PLAN P7-13: saliency at most once per interval; the forward-only path gives the same probabilities (to 1e-6)."""
+    sid = "saliency-throttle"
+    old_rate, old_interval = inference.min_inference_interval, inference.saliency_interval
+    inference.min_inference_interval = 0.0
+    try:
+        inference.saliency_interval = 3600.0
+        for i in range(99):
+            assert inference.predict(sid, _snapshot(i)) is None
+        first = inference.predict(sid, _snapshot(99))  # computes saliency
+        assert len(first["top_features"]) == 5
+        saliency_time = inference.last_saliency_time[sid]
+
+        second = inference.predict(sid, _snapshot(99))  # within the interval: forward pass only
+        window = list(inference.session_buffers[sid])  # the window `second` was computed on
+        assert second["top_features"] == first["top_features"]
+        assert inference.last_saliency_time[sid] == saliency_time
+
+        # Same window through the saliency path must give the same probabilities
+        inference.session_buffers[sid].clear()
+        inference.session_buffers[sid].extend(window[:-1])
+        inference.saliency_interval = 0.0
+        third = inference.predict(sid, _snapshot(99))
+        assert inference.last_saliency_time[sid] > saliency_time
+        for k in ("down", "neutral", "up"):  # grad-enabled vs inference_mode kernels differ in the last float bits
+            assert third[k] == pytest.approx(second[k], abs=1e-6)
+    finally:
+        inference.min_inference_interval, inference.saliency_interval = old_rate, old_interval
+        inference.cleanup_session(sid)
+        assert sid not in inference.last_saliency_time and sid not in inference.last_top_features

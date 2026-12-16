@@ -60,6 +60,8 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 | `REPLAY_BATCH_SIZE` | `500` | Rows per DB replay fetch |
 | `BACKPRESSURE_THRESHOLD` | `1500` | Above this queue depth, DB replay **drops** the snapshot and pauses 0.5 s |
 | `ANALYTICS_WORKERS` | `4` | Threads that run the blocking per-snapshot work (C++ call, Python analytics, DeepLOB) off the event loop. Each session still processes its snapshots one at a time, in order |
+| `INFERENCE_THREADS` | `2` | torch intra-op threads for DeepLOB inference (`0` = torch's default, one per core it sees). torch ignores Docker CPU limits, so its default oversubscribed the 2-CPU backend container (FIX_PLAN P7-13) |
+| `SALIENCY_INTERVAL_SECONDS` | `1.0` | Compute the saliency "top features" (a backward pass, ~2× the forward cost) at most this often per session; predictions in between reuse the last ones. `0` = every prediction |
 
 ## Backend — custom alerts
 
