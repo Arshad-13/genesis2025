@@ -2,14 +2,14 @@
 import pytest
 import time
 from datetime import datetime, timedelta
-from analytics_core import AnalyticsEngine
+from app.services.analytics.core import AnalyticsEngine
 
 
 class TestQuoteStuffing:
     """Test quote stuffing detection."""
     
     def test_quote_stuffing_detected_high_rate(self):
-        """Test detection of excessive quote updates (>20/sec)."""
+        """Test that rapid quote updates trigger QUOTE_STUFFING anomaly."""
         engine = AnalyticsEngine()
         
         snapshot = {
@@ -19,16 +19,23 @@ class TestQuoteStuffing:
             "asks": [[100.05, 100], [100.10, 200], [100.15, 150]]
         }
         
-        # Simulate 25 rapid updates within 1 second
-        anomalies = []
-        for _ in range(25):
-            result = engine.detect_advanced_anomalies(snapshot)
-            anomalies = result  # Keep last result
-            time.sleep(0.001)  # Tiny delay to stay within 1 second
+        # Phase 1: Build low baseline (0.2s sleep → ~5/sec)
+        for _ in range(10):
+            engine.detect_advanced_anomalies(snapshot)
+            time.sleep(0.2)
         
-        # Check if quote stuffing was detected in any call
-        # Note: It triggers when rate > 20 AND rate > 3x avg
-        assert len(anomalies) >= 0, "Engine should process without errors"
+        # Phase 2: Let old timestamps age out
+        time.sleep(1.5)
+        
+        # Phase 3: Burst (50 calls → rate spike vs EMA baseline)
+        anomalies = []
+        for _ in range(50):
+            result = engine.detect_advanced_anomalies(snapshot)
+            anomalies.extend(result)
+            time.sleep(0.001)
+        
+        quote_stuffing = [a for a in anomalies if a.get('type') == 'QUOTE_STUFFING']
+        assert len(quote_stuffing) > 0, f"Quote stuffing not detected after rate spike. Anomalies: {anomalies[:5]}"
     
     def test_quote_stuffing_not_triggered_normal_rate(self):
         """Test that normal update rates don't trigger false positives."""
@@ -219,8 +226,7 @@ class TestIcebergOrders:
                 "asks": [[100.05, 100]]
             }
             result = engine.detect_advanced_anomalies(snapshot)
-            if result:  # Collect all anomalies
-                anomalies.extend(result)
+            anomalies.extend(result)
             time.sleep(0.01)
         
         # Should detect iceberg after 8+ fills
@@ -246,7 +252,7 @@ class TestIcebergOrders:
         
         # Simulate time passage (candidates should be cleaned)
         # Note: In real scenario, 5 minutes would pass
-        assert initial_count >= 0, "Iceberg candidates tracking works"
+        assert isinstance(initial_count, int), "Iceberg candidates tracking should return integer count"
 
 
 class TestHybridEngine:
@@ -304,8 +310,8 @@ class TestAnomalyMetrics:
         anomalies = engine.detect_advanced_anomalies(snapshot)
         layering = [a for a in anomalies if a['type'] == 'LAYERING']
         
-        if layering:
-            assert 60 <= layering[0]['score'] <= 100, "Layering score out of expected range"
+        assert len(layering) > 0, "Layering should be detected with 4 large bid orders"
+        assert 60 <= layering[0]['score'] <= 100, "Layering score out of expected range"
     
     def test_severity_levels_assigned_correctly(self):
         """Test that severity levels are assigned based on metrics."""
@@ -323,6 +329,6 @@ class TestAnomalyMetrics:
         anomalies = engine.detect_advanced_anomalies(snapshot)
         layering = [a for a in anomalies if a['type'] == 'LAYERING']
         
-        if layering:
-            assert layering[0]['severity'] in ['high', 'critical'], \
-                f"Expected high/critical, got {layering[0]['severity']}"
+        assert len(layering) > 0, "Layering should be detected with 5 large bid orders"
+        assert layering[0]['severity'] in ['high', 'critical'], \
+            f"Expected high/critical, got {layering[0]['severity']}"

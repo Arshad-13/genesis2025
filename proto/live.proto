@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package live;
+
+message PriceLevel {
+  double price = 1;
+  double volume = 2;
+}
+
+message LiveSnapshot {
+  string source = 1;        // BINANCE
+  string symbol = 2;        // BTCUSDT
+  string exchange_ts = 3;   // exchange event time (ISO); EMPTY for Binance depth<N> streams, which carry none
+  string ingest_ts = 4;     // when the ingestor received the message (ISO, UTC)
+
+  repeated PriceLevel bids = 5;
+  repeated PriceLevel asks = 6;
+  double mid_price = 7;
+}
+
+message SubscribeRequest {
+  string source = 1; // "BINANCE"
+}
+
+// Deprecated: streams exactly one symbol. Same as SetSymbols with one entry.
+message ChangeSymbolRequest {
+  string symbol = 1; // "BTCUSDT", "ETHUSDT", "SOLUSDT"
+}
+
+message ChangeSymbolResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// The full set of symbols to stream (FIX_PLAN P3-7). Snapshots of every symbol in the set go out on
+// the one StreamSnapshots stream, tagged with LiveSnapshot.symbol. An empty set stops streaming.
+message SetSymbolsRequest {
+  repeated string symbols = 1;
+}
+
+message SetSymbolsResponse {
+  bool success = 1;
+  string message = 2;
+  repeated string symbols = 3; // what the ingestor streams after the call
+}
+
+service LiveFeedService {
+  rpc StreamSnapshots(SubscribeRequest) returns (stream LiveSnapshot);
+  rpc ChangeSymbol(ChangeSymbolRequest) returns (ChangeSymbolResponse);
+  rpc SetSymbols(SetSymbolsRequest) returns (SetSymbolsResponse);
+}

@@ -14,7 +14,7 @@ graphify explain "ClassNameOrConcept" --graph graphify-out/graph.json
 These return **scoped, relevant subgraphs** (10-50 nodes) instead of full-file reads. Only read source files when the graph query is insufficient.
 
 ### 2. Read Only What You Need
-- Use `offset`/`limit` to read specific sections of large files (not the entire 1800-line `main.py`)
+- Use `offset`/`limit` to read specific sections of large files (e.g. the 1400-line `app/services/analytics/core.py`)
 - Use `grep` pattern search to find the exact location before reading
 - Read 50-100 lines around the target, not the entire file
 
@@ -30,17 +30,17 @@ If the project skill files (`project-context/SKILL.md`) contain the answer, use 
 ### 5. Use Targeted Tools Over Broad Ones
 | Instead of | Use |
 |---|---|
-| `read main.py` (1800 lines) | `read main.py offset=400 limit=100` |
+| `read app/services/analytics/core.py` (1400 lines) | `read app/services/analytics/core.py offset=400 limit=100` |
 | `grep` for a class name in all files | `graphify query "ClassName"` |
 | Reading entire test files | `grep` for specific test patterns |
 | Searching docs manually | `graphify query "how does X work?"` |
 | Reading every file in a directory | `graphify query "key abstractions"` |
 
 ### 6. Project-Specific Shortcuts
-- **Auth questions** → read `backend/routers/auth.py` (121 lines) or `backend/utils/security.py` (64 lines) — they're small
-- **Analytics questions** → `graphify query "..."` first, then read `backend/analytics_core.py` section by `offset`
-- **Session questions** → `backend/session_replay.py` is only 168 lines — safe to read fully
-- **Strategy questions** → `backend/strategy_service.py` is 157 lines — safe to read fully
+- **Auth questions** → read `backend/app/api/auth.py` (121 lines) or `backend/app/core/security.py` (64 lines) — they're small
+- **Analytics questions** → `graphify query "..."` first, then read `backend/app/services/analytics/core.py` section by `offset`
+- **Session questions** → `backend/app/services/sessions.py` is only 168 lines — safe to read fully
+- **Strategy questions** → `backend/app/services/strategy.py` is 157 lines — safe to read fully
 - **Deployment questions** → check `backend/docker-compose.yml` first
 - **Frontend questions** → check component files directly (they're short)
 
@@ -51,7 +51,7 @@ If the project skill files (`project-context/SKILL.md`) contain the answer, use 
 | `AGENTS.md` | Agent instructions | Contains graphify usage rules |
 | `graphify-out/GRAPH_REPORT.md` | Full architecture report | Broad architecture questions |
 | `.agents/issues/*.md` | Known issues | Checking if a bug is already documented |
-| `.agents/docs/*.md` | Project documentation | Setup, features, troubleshooting |
+| `docs/*.md` | Project documentation | Setup, features, troubleshooting |
 | `.opencode/skills/*/SKILL.md` | Domain knowledge | Context on specific technologies |
 
 ### 8. Minimum Output Principle

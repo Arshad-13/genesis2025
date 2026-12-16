@@ -59,10 +59,10 @@ cd backend && docker-compose up -d
 cd market_ingestor && python main.py
 
 # 3. Backend (run locally)
-cd backend && python main.py
+cd backend && uvicorn app.main:app --reload
 
 # 4. Frontend (run locally)
-cd market-microstructure && npm install && npm run dev
+cd frontend && npm install && npm run dev
 ```
 
 ## Troubleshooting (Docker)
@@ -80,7 +80,7 @@ cd market-microstructure && npm install && npm run dev
 | `backend/Dockerfile` | Backend container image |
 | `cpp_engine/Dockerfile` | C++ engine container image |
 | `cpp_engine/CMakeLists.txt` | C++ build configuration |
-| `market-microstructure/vite.config.js` | Frontend build config |
+| `frontend/vite.config.js` | Frontend build config |
 
 ## When Modifying Deployment
 1. Test locally with docker-compose first

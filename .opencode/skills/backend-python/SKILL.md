@@ -52,16 +52,16 @@ You are working on a **FastAPI** backend for a high-frequency trading platform. 
 ## File Map
 | File | When to Edit |
 |---|---|
-| `main.py` | Endpoints, WebSocket, lifecycle, data flow |
-| `analytics_core.py` | Feature calculation, anomaly detection, regime classification |
-| `snapshot_processor.py` | Engine failover logic |
-| `session_replay.py` | Session lifecycle management |
-| `inference_service.py` | Model loading, prediction, buffer management |
-| `strategy_service.py` | Trade entry/exit logic, PnL tracking |
+| `app/main.py` + `app/api/*` + `app/services/pipeline.py` | App/lifecycle, endpoints, data-flow tasks |
+| `app/services/analytics/core.py` | Feature calculation, anomaly detection, regime classification |
+| `app/services/analytics/processor.py` | Engine failover logic |
+| `app/services/sessions.py` | Session lifecycle management |
+| `app/services/inference.py` | Model loading, prediction, buffer management |
+| `app/services/strategy.py` | Trade entry/exit logic, PnL tracking |
 | `session_strategy.py` | Per-session strategy instances |
-| `db.py` | Connection pool, acquisition/release metrics |
-| `csv_service.py` | CSV report generation |
-| `routers/auth.py` | Authentication endpoints |
-| `utils/security.py` | Password hashing, JWT creation |
+| `app/core/db_pool.py` | Connection pool, acquisition/release metrics |
+| `app/services/reports.py` | CSV report generation |
+| `app/api/auth.py` | Authentication endpoints |
+| `app/core/security.py` | Password hashing, JWT creation |
 | `utils/data.py` | Data sanitization |
-| `analytics/analytics_client.py` | C++ engine gRPC client |
+| `app/services/analytics/cpp_client.py` | C++ engine gRPC client |

@@ -1,4 +1,5 @@
-grpcio
-grpcio-tools
-websockets
-protobuf
+# Pinned; stubs are generated at image build time with grpcio-tools.
+grpcio==1.76.0
+grpcio-tools==1.76.0
+protobuf==6.33.2
+websockets==15.0.1

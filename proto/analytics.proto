@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package analytics;
+
+// -------- Core Types --------
+
+message PriceLevel {
+  double price = 1;
+  double volume = 2;
+}
+
+message Snapshot {
+  string timestamp = 1;
+  repeated PriceLevel bids = 2;
+  repeated PriceLevel asks = 3;
+  double mid_price = 4;
+  // Key of the engine state to use. Each backend session has its own state (OFI deltas,
+  // EWMA baselines, spoofing history). Empty = a shared "default" state (old clients).
+  string session_id = 5;
+}
+
+message SessionRef {
+  string session_id = 1;
+}
+
+message ReleaseResponse {
+  bool released = 1;          // false if the server held no state for that key
+  int32 active_sessions = 2;  // states still held after the release
+}
+
+// -------- Output --------
+
+message Anomaly {
+  string type = 1;
+  string severity = 2;
+  string message = 3;
+}
+
+message ProcessedSnapshot {
+  string timestamp = 1;
+  double mid_price = 2;
+  double spread = 3;
+  double ofi = 4;
+  double obi = 5;
+  repeated Anomaly anomalies = 6;
+  double microprice = 7;
+  double divergence = 8;
+  double directional_prob = 9;
+  double vpin = 10;
+  int32 regime = 11;
+  string regime_label = 12;
+  double best_bid = 13;
+  double best_ask = 14;
+  double q_bid = 15;
+  double q_ask = 16;
+  int32 gap_count = 17;
+  double gap_severity_score = 18;
+  double spoofing_risk = 19;          // 0-1 (FIX_PLAN P2-1)
+
+  // Core intermediates the backend needs to compute the Python-only features
+  // (regime, anomalies) on top of a C++ result. Same definitions as
+  // backend/app/services/analytics/core.py::AnalyticsEngine._compute_core.
+  double volume_volatility = 20;      // std/mean of recent L1 volume
+  double volatility = 21;             // std of log returns over the last 20 mids, x1000
+  double spread_z = 22;               // (spread - EWMA spread) / EWMA std (after this tick)
+  double spread_std = 23;             // EWMA spread std (after this tick)
+  double prev_avg_spread = 24;        // EWMA spread before this tick (SPREAD_SHOCK baseline)
+  double avg_l1_vol = 25;             // EWMA of mean L1 volume (after this tick)
+  bool spoofing_detected = 26;        // large L1 order vanished at an unchanged price
+  string spoofing_side = 27;          // "BID" | "ASK" when detected
+  double spoofing_volume_ratio = 28;  // previous L1 volume / current L1 volume
+  double spoofing_price_level = 29;
+}
+
+// -------- Service --------
+
+service AnalyticsService {
+  rpc ProcessSnapshot (Snapshot) returns (ProcessedSnapshot);
+  // Drop the engine state kept for a session_id (called when a backend session ends).
+  rpc ReleaseSession (SessionRef) returns (ReleaseResponse);
+}

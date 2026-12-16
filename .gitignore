@@ -1,6 +1,3 @@
-backend/dataset/*.csv
-backend/loader/venv
-
 # Python
 __pycache__/
 *.pyc
@@ -13,12 +10,12 @@ venv/
 pip-log.txt
 pip-delete-this-directory.txt
 
-# Protobuf generated files (keep source .proto, can be auto-generated later)
-*_pb2.py
-*_pb2_grpc.py
+# Protobuf generated files: backend/app/grpc_stubs and market_ingestor/rpc_stubs ARE committed on purpose
+# (the backend has no codegen step). Regenerate them when proto/ changes: docs/reference/data-model.md
 
 # Testing & Coverage
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 .tox/
@@ -45,7 +42,9 @@ pnpm-lock.yaml
 .DS_Store
 coverage/
 
-# Dataset
+# Dataset (large, local only — see data/README.md)
+data/*
+!data/README.md
 l2_clean.csv
 
 # Reports (generated — contain trading data)
@@ -73,3 +72,6 @@ build/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Claude Code local state (agent worktrees, settings)
+.claude/

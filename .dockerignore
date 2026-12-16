@@ -1,0 +1,29 @@
+# Every service image is built with the repository root as context
+# (see backend/docker-compose.yml), so this is the only .dockerignore that applies.
+# Keep the context small: never send the dataset, node_modules or VCS data to the daemon.
+
+.git
+.claude
+**/.git
+.github
+.opencode
+.agents
+graphify-out
+docs
+assets
+data
+frontend
+
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.venv
+**/venv
+**/.env
+**/*.log
+
+backend/tests
+backend/scripts
+backend/reports
+cpp_engine/build

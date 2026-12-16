@@ -2,7 +2,7 @@
 import pytest
 import uuid
 from fastapi.testclient import TestClient
-from main import app
+from app.main import app
 
 
 @pytest.fixture
@@ -112,20 +112,20 @@ class TestReplayControls:
 
 class TestDataEndpoints:
 
-    def test_features_returns_expected_type(self, client):
-        response = client.get("/features")
+    def test_features_returns_expected_type(self, client, session_id):
+        response = client.get(f"/features?session_id={session_id}")
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data, list)
 
-    def test_latest_snapshot_is_valid_dict(self, client):
-        response = client.get("/snapshot/latest")
+    def test_latest_snapshot_is_valid_dict(self, client, session_id):
+        response = client.get(f"/snapshot/latest?session_id={session_id}")
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data, dict)
 
-    def test_anomalies_has_required_structure(self, client):
-        response = client.get("/anomalies")
+    def test_anomalies_has_required_structure(self, client, session_id):
+        response = client.get(f"/anomalies?session_id={session_id}")
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data, list)
@@ -138,7 +138,7 @@ class TestDataEndpoints:
             )
             assert anomaly["type"] != "UNKNOWN", "Anomaly type should not be UNKNOWN"
 
-    def test_alert_history_respects_limit(self, client):
+    def test_alert_history_respects_limit(self, client, session_id):
         for limit in [0, 1, 5, 100]:
             response = client.get(f"/alerts/history?limit={limit}")
             assert response.status_code == 200
@@ -146,7 +146,7 @@ class TestDataEndpoints:
             assert isinstance(data, list)
             assert len(data) <= limit
 
-    def test_alert_history_handles_edge_cases(self, client):
+    def test_alert_history_handles_edge_cases(self, client, session_id):
         response = client.get("/alerts/history?limit=-1")
         assert response.status_code == 200
         assert isinstance(response.json(), list)
@@ -155,7 +155,7 @@ class TestDataEndpoints:
         assert response.status_code == 200
         assert len(response.json()) <= 1000
 
-    def test_alert_stats_has_required_keys(self, client):
+    def test_alert_stats_has_required_keys(self, client, session_id):
         response = client.get("/alerts/stats")
         assert response.status_code == 200
         data = response.json()
@@ -164,11 +164,11 @@ class TestDataEndpoints:
         assert isinstance(data["total_alerts_logged"], int)
         assert isinstance(data["alert_counts_by_type"], dict)
 
-    def test_data_endpoints_consistent(self, client):
-        features = client.get("/features").json()
-        anomalies = client.get("/anomalies").json()
-        latest = client.get("/snapshot/latest").json()
-        summary = client.get("/anomalies/summary").json()
+    def test_data_endpoints_consistent(self, client, session_id):
+        features = client.get(f"/features?session_id={session_id}").json()
+        anomalies = client.get(f"/anomalies?session_id={session_id}").json()
+        latest = client.get(f"/snapshot/latest?session_id={session_id}").json()
+        summary = client.get(f"/anomalies/summary?session_id={session_id}").json()
         alert_stats = client.get("/alerts/stats").json()
 
         assert isinstance(features, list)
@@ -190,9 +190,9 @@ class TestAnomalyEndpoints:
         "/anomalies/iceberg-orders",
     ]
 
-    def test_all_anomaly_endpoints_return_lists(self, client):
+    def test_all_anomaly_endpoints_return_lists(self, client, session_id):
         for endpoint in self.ANOMALY_ENDPOINTS:
-            response = client.get(endpoint)
+            response = client.get(f"{endpoint}?session_id={session_id}")
             assert response.status_code == 200, f"{endpoint} should return 200"
             data = response.json()
             assert isinstance(data, list), f"{endpoint} should return a list"
@@ -202,8 +202,8 @@ class TestAnomalyEndpoints:
                 assert "severity" in entry, f"{endpoint} entries need severity"
                 assert "mid_price" in entry, f"{endpoint} entries need mid_price"
 
-    def test_anomalies_summary_has_all_types(self, client):
-        response = client.get("/anomalies/summary")
+    def test_anomalies_summary_has_all_types(self, client, session_id):
+        response = client.get(f"/anomalies/summary?session_id={session_id}")
         assert response.status_code == 200
         data = response.json()
         required_types = [

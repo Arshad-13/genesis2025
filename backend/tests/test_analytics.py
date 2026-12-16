@@ -1,7 +1,7 @@
 """Unit tests for analytics.py components."""
 import pytest
 import numpy as np
-from analytics_core import DataValidator, AlertManager, AnalyticsEngine, MarketSimulator
+from app.services.analytics.core import DataValidator, AlertManager, AnalyticsEngine, MarketSimulator
 
 
 class TestDataValidator:
@@ -88,8 +88,9 @@ class TestAlertManager:
             "message": "Spoofing detected"
         }
         
-        # Trigger escalation (threshold is 3 for SPOOFING)
-        manager.alert_counts["SPOOFING"] = 3
+        # Trigger escalation (threshold is 3 for SPOOFING within the window)
+        for _ in range(2):
+            manager.escalate_severity(dict(alert))
         escalated = manager.escalate_severity(alert)
         
         assert escalated['severity'] == 'critical'

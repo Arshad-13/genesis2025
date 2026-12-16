@@ -5,7 +5,7 @@ Simple test client to verify market_ingestor is getting realtime data from Binan
 import asyncio
 import grpc
 from rpc_stubs import live_pb2, live_pb2_grpc
-from datetime import datetime
+from datetime import datetime, timezone
 
 async def test_realtime_data():
     """Test if market_ingestor can get realtime data"""
@@ -37,16 +37,16 @@ async def test_realtime_data():
         async for snapshot in stub.StreamSnapshots(subscribe_request):
             snapshot_count += 1
             
-            # Parse exchange timestamp
-            exchange_time = datetime.fromisoformat(snapshot.exchange_ts.replace('Z', '+00:00'))
+            # Binance depth streams carry no exchange time (exchange_ts is empty);
+            # ingest_ts is when the ingestor received the message, in UTC.
             ingest_time = datetime.fromisoformat(snapshot.ingest_ts.replace('Z', '+00:00'))
-            
-            # Check if data is recent (within last 10 seconds)
-            time_diff = (datetime.now() - exchange_time.replace(tzinfo=None)).total_seconds()
+            if ingest_time.tzinfo is None:
+                ingest_time = ingest_time.replace(tzinfo=timezone.utc)
+            time_diff = (datetime.now(timezone.utc) - ingest_time).total_seconds()
             
             print(f"📈 Snapshot #{snapshot_count}:")
             print(f"   Symbol: {snapshot.symbol}")
-            print(f"   Exchange Time: {snapshot.exchange_ts}")
+            print(f"   Exchange Time: {snapshot.exchange_ts or '(not provided by stream)'}")
             print(f"   Ingest Time: {snapshot.ingest_ts}")
             print(f"   Mid Price: ${snapshot.mid_price:.2f}")
             print(f"   Best Bid: ${snapshot.bids[0].price:.2f} (Vol: {snapshot.bids[0].volume:.4f})")
