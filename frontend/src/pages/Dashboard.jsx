@@ -134,19 +134,6 @@ export default function Dashboard() {
       ws.onopen = () => {
         console.log(`✅ Connected to session ${sessionId}`);
         reconnectAttempts = 0;
-        
-        // Auto-start replay on connection (like ModelTest)
-        if (currentMode === "REPLAY") {
-            fetch(`${BACKEND_HTTP}/replay/${sessionId}/start`, {
-              method: 'POST',
-              credentials: 'include'
-            })
-            .then(() => {
-              console.log('✅ Replay auto-started');
-              setReplayState("PLAYING");
-            })
-            .catch(err => console.error('Failed to auto-start replay:', err));
-        }
       };
 
       ws.onmessage = (event) => {
@@ -158,6 +145,19 @@ export default function Dashboard() {
             // The server tells us this session's mode (it survives page reloads).
             if (message.mode) setCurrentMode(message.mode);
             if (message.symbol) setSelectedSymbol(message.symbol);
+            // Auto-start replay when the server says this session is in REPLAY. This used to read
+            // currentMode inside onopen, which was stale: it restarted replay on LIVE sessions.
+            if ((message.mode || "REPLAY") === "REPLAY") {
+              fetch(`${BACKEND_HTTP}/replay/${sessionId}/start`, {
+                method: 'POST',
+                credentials: 'include'
+              })
+              .then(() => {
+                console.log('✅ Replay auto-started');
+                setReplayState("PLAYING");
+              })
+              .catch(err => console.error('Failed to auto-start replay:', err));
+            }
             setData(message.data || []);
             if (message.data && message.data.length > 0) {
               setLatestSnapshot(message.data[message.data.length - 1]);

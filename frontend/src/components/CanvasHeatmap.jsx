@@ -1,5 +1,8 @@
 import React, { useRef, useEffect, useState } from "react";
 
+// Layout constants (module scope: they never change, so effects needn't depend on them)
+const PADDING = { left: 10, right: 10, top: 10, bottom: 10 };
+
 export default function CanvasHeatmap({
   data,
   height = 250,
@@ -10,9 +13,6 @@ export default function CanvasHeatmap({
   const containerRef = useRef(null);
   const [mousePos, setMousePos] = useState(null);
   const [dimensions, setDimensions] = useState({ w: 600, h: 250 });
-
-  // Layout constants
-  const PADDING = { left: 10, right: 10, top: 10, bottom: 10 };
 
   // Handle Resize with ResizeObserver for better responsiveness
   useEffect(() => {

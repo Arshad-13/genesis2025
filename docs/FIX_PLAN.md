@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3 complete · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 3/4 · Phase 7: 10/11
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3 complete · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 3/4 · Phase 7 complete
 
 ---
 
@@ -320,6 +320,11 @@ predictions, replay analytics and strategy P&L are not meaningful.
 - [x] ~~**P7-10 Frontend lint has 42 errors and 6 warnings** (mostly `no-unused-vars`, e.g. `liveAlerts` in a page). CI runs~~
   lint with `continue-on-error`. Fix: clear the errors, then make the lint step blocking in `.github/workflows/ci.yml`.
   - ✅ **Done 2026-12-16:** 0 errors. `LiquidityGapChart` derives its fallback mid price from `data` instead of writing a ref during render; `Toast` declares its exit handler before the timer effect (and reads `onClose` through a ref, so inline callbacks don't restart the timer); MarketPredict picks its random session id in a lazy `useState` initialiser; `useAuth`/`AuthContext` moved to `contexts/useAuth.js` so `AuthContext.jsx` exports only the provider (Fast Refresh); unused state (`liveAlerts`, `vpinHistory`), props and catch bindings removed; `argsIgnorePattern: '^[A-Z_]'` so `icon: Icon` props count as used. The CI lint step is now blocking. Build verified; **not yet checked in a browser.**
-- [ ] **P7-11 Five `react-hooks/exhaustive-deps` warnings.** `CanvasHeatmap`, `TradingViewChart`, `AuthContext`, `Dashboard`, `MarketPredict`. Several are deliberate mount-only effects (adding the deps would reconnect the WebSocket on every change). Fix each with a ref or `useCallback` and check in a browser.
+- [x] ~~**P7-11 Five `react-hooks/exhaustive-deps` warnings.** `CanvasHeatmap`, `TradingViewChart`, `AuthContext`, `Dashboard`, `MarketPredict`. Several are deliberate mount-only effects (adding the deps would reconnect the WebSocket on every change). Fix each with a ref or `useCallback` and check in a browser.~~
+  - ✅ **Done 2026-12-16:** `PADDING` (CanvasHeatmap) and the session-id helpers (AuthContext) moved to module scope;
+    TradingViewChart reads the latest data through a ref when it recreates the chart. Two of the warnings were real bugs:
+    MarketPredict's HUMAN/MACHINE toggle never reached the update loop (stale `throttle`), and Dashboard auto-started replay
+    from a stale `currentMode` on every reconnect, including LIVE sessions; it now starts replay when the server's `history`
+    message says REPLAY. `npm run lint` uses `--max-warnings 0`, so CI fails on new warnings. Not yet checked in a browser.
 - [x] ~~**P7-8 The knowledge graph is stale.** `graphify-out/` still points at the old paths. Regenerate it (`/graphify . --update`).~~
   - ✅ **Done 2026-12-16:** `graphify update . --force` (code AST re-extraction, no LLM): 979 → 2,518 nodes, 617 of them under `backend/app/`; none from `.claude/` worktrees (ignored via `.gitignore`). The semantic/doc layer was not re-run; use `/graphify --update` in an assistant for that.

@@ -79,6 +79,12 @@ export const TradingViewChart = forwardRef(({
         }
     }));
 
+    // Latest data prop, for the chart-creation effect below (which must not re-run on every data change)
+    const dataRef = useRef(data);
+    useEffect(() => {
+        dataRef.current = data;
+    }, [data]);
+
     // Effect for data prop changes (Reactive)
     useEffect(() => {
         if (data && data.length > 0 && seriesRef.current) {
@@ -161,9 +167,10 @@ export const TradingViewChart = forwardRef(({
         micropriceSeriesRef.current = newMicropriceSeries;
         chartRef.current = chart;
 
-        // Apply initial data if available via prop
-        if (data && data.length > 0) {
-            handleSetData(data);
+        // Apply the current data (initial mount, or the chart was recreated after a color prop change)
+        const initialData = dataRef.current;
+        if (initialData && initialData.length > 0) {
+            handleSetData(initialData);
         }
 
         window.addEventListener('resize', handleResize);

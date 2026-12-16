@@ -2,25 +2,25 @@ import { useState, useEffect } from 'react';
 import { AuthContext } from './useAuth';
 import { BACKEND_HTTP } from '../config/environment';
 
+const API_URL = BACKEND_HTTP;
+
+const generateSessionId = () => {
+  return `session_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+};
+
+const getOrCreateSessionId = () => {
+  let sid = localStorage.getItem('session_id');
+  if (!sid) {
+    sid = generateSessionId();
+    localStorage.setItem('session_id', sid);
+  }
+  return sid;
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sessionId, setSessionId] = useState(null);
-
-  const API_URL = BACKEND_HTTP;
-
-  const generateSessionId = () => {
-    return `session_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
-  };
-
-  const getOrCreateSessionId = () => {
-    let sid = localStorage.getItem('session_id');
-    if (!sid) {
-      sid = generateSessionId();
-      localStorage.setItem('session_id', sid);
-    }
-    return sid;
-  };
 
   useEffect(() => {
     const verifyAuth = async () => {

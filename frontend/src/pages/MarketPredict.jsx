@@ -121,6 +121,14 @@ const MarketPredict = () => {
     const [modelTestSessionId] = useState(() => "model-test-" + Math.random().toString(36).slice(2, 11));
     const sessionIdRef = useRef(modelTestSessionId);
     const { sessionId: mainSessionId } = useAuth();
+    // The WebSocket effect below runs once (re-running it would reconnect); it reads these refs
+    // so the HUMAN/MACHINE toggle takes effect (it used to keep the first render's value).
+    const throttleRef = useRef(throttle);
+    const mainSessionIdRef = useRef(mainSessionId);
+    useEffect(() => {
+        throttleRef.current = throttle;
+        mainSessionIdRef.current = mainSessionId;
+    }, [throttle, mainSessionId]);
 
     // WEBSOCKET LOGIC
     useEffect(() => {
@@ -181,8 +189,8 @@ const MarketPredict = () => {
             };
         };
 
-        const mainSessionState = mainSessionId
-            ? fetch(`${BACKEND_HTTP}/replay/${mainSessionId}/state`, { credentials: 'include' })
+        const mainSessionState = mainSessionIdRef.current
+            ? fetch(`${BACKEND_HTTP}/replay/${mainSessionIdRef.current}/state`, { credentials: 'include' })
                 .then(r => (r.ok ? r.json() : {}))
                 .then(d => { if (d.mode === "LIVE") initialMode = "LIVE"; })
                 .catch(() => {})
@@ -193,7 +201,7 @@ const MarketPredict = () => {
             if (bufferRef.current.length > 0) {
                 const latest = bufferRef.current[bufferRef.current.length - 1];
                 if (chartRef.current) {
-                    if (throttle) chartRef.current.update(latest);
+                    if (throttleRef.current) chartRef.current.update(latest);
                     else bufferRef.current.forEach(pt => chartRef.current.update(pt));
                 }
 
