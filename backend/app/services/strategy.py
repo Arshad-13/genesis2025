@@ -1,10 +1,26 @@
 """Paper-trading strategies (momentum, mean reversion, spoofing counter, market making) and the PortfolioEngine that runs them together."""
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from collections import deque
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_ts(timestamp) -> datetime:
+    """Snapshot timestamp -> timezone-aware UTC datetime (naive values are taken as UTC).
+
+    Replay snapshots carry ISO strings with or without an offset; mixing naive and aware datetimes
+    made the duration checks raise TypeError. Unparseable values fall back to the wall clock.
+    """
+    if isinstance(timestamp, datetime):
+        dt = timestamp
+    else:
+        try:
+            dt = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            dt = datetime.now(timezone.utc)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 class BaseStrategy:
     def __init__(self, name: str):
@@ -16,19 +32,24 @@ class BaseStrategy:
         self.is_active = False
         self.entry_time = None
         
-        # Strategy Parameters (Tuned via Config UI)
+        # Strategy parameters, adjustable per session via PortfolioEngine.set_config.
+        # Re-tuned in FIX_PLAN P6-2 from the signals measured on 30k replay snapshots
+        # (2023-01-19 12:09-14:15 UTC, Python engine + served DeepLOB); see docs/architecture/backend.md#paper-trading.
+        # Entry thresholds sit near the 98th-99th percentile of each signal, so entries are rare events.
         self.config = {
-            "stop_loss_pct": 0.015,       # 1.5% SL
-            "take_profit_pct": 0.03,      # 3% TP
-            "position_size": 0.5,        # 0.5 units
+            "stop_loss_pct": 0.001,       # 0.10%: ~90th pct of 3-minute |return| (old 1.5% was never reached)
+            "take_profit_pct": 0.0015,    # 0.15%: between the 90th and 99th pct (old 3% was never reached)
+            "position_size": 0.5,         # units (BTC)
             "max_duration_seconds": 180,  # 3 minutes
-            "confidence_threshold": 0.15,
-            
+            "confidence_threshold": 0.42, # model P(up)/P(down) ~90th pct; old 0.15 passed 75% of the time
+            "exit_confidence": 0.45,      # opposite-direction probability that closes a momentum trade (~95th pct)
+
             # Specific parameters
-            "ofi_threshold": 0.3,
-            "z_score_threshold": 2.0,
-            "vpin_max": 0.7,
-            "spoof_threshold": 0.6,       # spoofing_risk is 0-1 (FIX_PLAN P2-1)
+            "ofi_threshold": 0.13,        # |OFI| 98th pct; the old 0.3 was never reached (max seen 0.17)
+            "z_score_threshold": 2.5,     # |z| > 2.5 on 7.5% of snapshots (2.0: 16%)
+            "vpin_max": 0.7,              # VPIN needs trade prints; the L2 replay has none, so it reads 0
+            "spoof_threshold": 0.3,       # spoofing_risk (0-1, FIX_PLAN P2-1) 99th pct; old 0.6 never reached
+            "quote_timeout_seconds": 5.0, # market making: cancel or give up on a passive quote after this
         }
 
     def start(self):
@@ -45,14 +66,15 @@ class BaseStrategy:
         self.trades = []
         self.is_active = False
         self.entry_time = None
+        self.cancel_orders()
+
+    def cancel_orders(self):
+        """Drop any simulated resting orders. Only MarketMakingStrategy keeps them."""
 
     def _open_position(self, side_multiplier, price, side_str, timestamp, confidence=1.0):
         self.position = side_multiplier * self.config["position_size"]
         self.entry_price = price
-        try:
-            self.entry_time = datetime.fromisoformat(timestamp.replace('Z', '+00:00')) if isinstance(timestamp, str) else timestamp
-        except Exception:
-            self.entry_time = datetime.utcnow()
+        self.entry_time = _parse_ts(timestamp)
             
         trade = {
             "id": len(self.trades) + 1,
@@ -119,10 +141,7 @@ class BaseStrategy:
             
         # 2. Position Timeout
         if self.entry_time:
-            try:
-                now = datetime.fromisoformat(timestamp.replace('Z', '+00:00')) if isinstance(timestamp, str) else timestamp
-            except Exception:
-                now = datetime.utcnow()
+            now = _parse_ts(timestamp)
             if (now - self.entry_time).total_seconds() > self.config["max_duration_seconds"]:
                 side = "SELL" if self.position > 0 else "BUY"
                 logger.info(f"[{self.name}] Position duration timeout triggered")
@@ -160,9 +179,9 @@ class MomentumBreakoutStrategy(BaseStrategy):
             elif ofi < -self.config["ofi_threshold"] and prob_down > self.config["confidence_threshold"]:
                 return self._open_position(-1.0, best_bid, "SELL", timestamp, prob_down)
         else:
-            if self.position > 0 and (ofi < -self.config["ofi_threshold"] or prob_down > 0.3):
+            if self.position > 0 and (ofi < -self.config["ofi_threshold"] or prob_down > self.config["exit_confidence"]):
                 return self._close_position(best_bid, "SELL", timestamp)
-            elif self.position < 0 and (ofi > self.config["ofi_threshold"] or prob_up > 0.3):
+            elif self.position < 0 and (ofi > self.config["ofi_threshold"] or prob_up > self.config["exit_confidence"]):
                 return self._close_position(best_ask, "BUY", timestamp)
         return None
 
@@ -241,37 +260,94 @@ class SpoofingCounterStrategy(BaseStrategy):
 
 
 class MarketMakingStrategy(BaseStrategy):
+    """Quotes one passive order at the touch and simulates its fill from the book (FIX_PLAN P6-1).
+
+    The old version bought at the bid and sold at the ask on the next snapshot, so every round
+    trip earned the full spread: an upper bound that no real market maker gets.
+
+    L2 snapshots carry no trades and no queue positions, so a quote at price P counts as filled
+    only once the market trades through P: a resting bid fills when the best bid drops below P,
+    a resting ask when the best ask rises above P. That is conservative (an order near the front
+    of the queue can fill without the level clearing), and it builds in adverse selection: the
+    quote fills when the price moves against it.
+
+    - Entry: when flat, quote the bid if the model leans up (P(up) >= P(down)), else the ask.
+      Cancelled if unfilled after ``quote_timeout_seconds``; a new quote follows.
+    - Exit: after a fill, quote the other side at entry price +/- the spread seen when quoting.
+      If that doesn't fill within ``quote_timeout_seconds``, close by crossing the spread.
+    - Stop loss, take profit and max duration still apply (``check_risk``).
+    """
+
     def __init__(self):
         super().__init__("Market Making")
+        self.order = None  # resting quote: {"side", "price", "spread", "placed", "purpose", "confidence"}
+
+    def cancel_orders(self):
+        self.order = None
+
+    def stop(self):
+        super().stop()
+        if self.order is not None and self.order["purpose"] == "entry":
+            self.order = None  # an exit quote stays, so an open position can still close
+
+    def _quote(self, side, price, spread, timestamp, purpose, confidence=1.0):
+        self.order = {"side": side, "price": price, "spread": spread, "placed": _parse_ts(timestamp),
+                      "purpose": purpose, "confidence": confidence}
 
     def process_signal(self, prediction, snapshot):
         best_bid = snapshot['bids'][0][0] if snapshot['bids'] else 0.0
         best_ask = snapshot['asks'][0][0] if snapshot['asks'] else 0.0
         mid_price = snapshot.get('mid_price', (best_bid + best_ask) / 2)
         timestamp = snapshot.get('timestamp')
-        
+
         risk_trade = self.check_risk(mid_price, timestamp)
         if risk_trade:
+            self.order = None
             return risk_trade
 
-        if not self.is_active:
+        if self.order is not None:
+            order = self.order
+            filled = (best_bid < order["price"]) if order["side"] == "BUY" else (best_ask > order["price"])
+            if filled:
+                self.order = None
+                if order["purpose"] == "entry":
+                    direction = 1.0 if order["side"] == "BUY" else -1.0
+                    trade = self._open_position(direction, order["price"], order["side"], timestamp, order["confidence"])
+                    exit_side = "SELL" if direction > 0 else "BUY"
+                    exit_price = order["price"] + direction * order["spread"]
+                    self._quote(exit_side, exit_price, order["spread"], timestamp, "exit")
+                    return trade
+                return self._close_position(order["price"], order["side"], timestamp)
+
+            age = (_parse_ts(timestamp) - order["placed"]).total_seconds()
+            if order["purpose"] == "entry" and not self.is_active:
+                self.order = None  # stopped: pull the entry quote
+            elif age > self.config["quote_timeout_seconds"]:
+                self.order = None
+                if order["purpose"] == "exit" and self.position != 0:
+                    # Passive exit didn't fill: cross the spread
+                    if self.position > 0:
+                        return self._close_position(best_bid, "SELL", timestamp)
+                    return self._close_position(best_ask, "BUY", timestamp)
+            else:
+                return None
+
+        if self.position != 0 and self.order is None:
+            # Holding without an exit quote (e.g. config changed mid-trade): quote the touch
+            side = "SELL" if self.position > 0 else "BUY"
+            price = best_ask if self.position > 0 else best_bid
+            self._quote(side, price, best_ask - best_bid, timestamp, "exit")
+            return None
+
+        if not self.is_active or self.position != 0 or best_bid <= 0 or best_ask <= best_bid:
             return None
 
         prob_up = prediction.get('up', 0.5)
         prob_down = prediction.get('down', 0.5)
-
-        if self.position == 0:
-            # Place buy order or sell order based on prediction skew
-            if prob_up > prob_down:
-                return self._open_position(1.0, best_bid, "BUY", timestamp)
-            else:
-                return self._open_position(-1.0, best_ask, "SELL", timestamp)
+        if prob_up >= prob_down:
+            self._quote("BUY", best_bid, best_ask - best_bid, timestamp, "entry", prob_up)
         else:
-            # Exit to pocket the spread
-            if self.position > 0:
-                return self._close_position(best_ask, "SELL", timestamp)
-            else:
-                return self._close_position(best_bid, "BUY", timestamp)
+            self._quote("SELL", best_ask, best_ask - best_bid, timestamp, "entry", prob_down)
         return None
 
 
@@ -333,6 +409,7 @@ class PortfolioEngine:
             best_bid = snapshot['bids'][0][0] if snapshot['bids'] else 0.0
             best_ask = snapshot['asks'][0][0] if snapshot['asks'] else 0.0
             for name, strat in self.strategies.items():
+                strat.cancel_orders()
                 if strat.position != 0:
                     strat._close_position(best_bid if strat.position > 0 else best_ask, 
                                           "SELL" if strat.position > 0 else "BUY", 

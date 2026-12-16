@@ -117,9 +117,52 @@ thread every 10 s once it has 50 snapshots.
 
 ## Paper trading
 
-`PortfolioEngine` (`app/services/strategy.py`) runs four strategies on every snapshot: momentum (OFI), mean
-reversion, spoofing counter-trade and market making. Each has its own config (`/strategy/{id}/config`). Stopping a strategy
-writes a CSV trade report to `REPORTS_DIR`.
+`PortfolioEngine` (`app/services/strategy.py`) runs four strategies on every snapshot that has a model prediction:
+momentum (OFI), mean reversion, spoofing counter-trade and market making. Each has its own config (`/strategy/{id}/config`;
+saved profiles override the defaults). Stopping a strategy writes a CSV trade report to `REPORTS_DIR`.
+There are no fees or slippage, and a portfolio circuit breaker stops everything at −$50 realized.
+
+| Strategy | Enters | Exits |
+|---|---|---|
+| Momentum | `ofi` beyond ±`ofi_threshold` **and** model P(up)/P(down) > `confidence_threshold`; takes the ask/bid | OFI flips past the threshold or the opposite probability > `exit_confidence` |
+| Mean reversion | mid-price z-score (last 100 snapshots) beyond ±`z_score_threshold` with `vpin` < `vpin_max` | z-score back to 0 |
+| Spoofing counter | `spoofing_risk` (0–1) > `spoof_threshold`: always sells (fades the bid) | risk < 0.4 × threshold |
+| Market making | one passive quote at the touch, on the side the model leans to | passive exit quote one spread away |
+
+All four also exit on `stop_loss_pct`, `take_profit_pct` or `max_duration_seconds`, at the mid price.
+
+**Market-making fills (FIX_PLAN P6-1).** L2 snapshots have no trades or queue positions, so a quote at price P is
+filled only when the market trades through it: a bid fills once the best bid drops below P, an ask once the best ask
+rises above P. Unfilled entry quotes are cancelled after `quote_timeout_seconds` (5 s) and re-posted; an unfilled exit
+quote is closed by crossing the spread. This is conservative (no credit for queue priority) and includes adverse
+selection, so expect the strategy to lose money. The old version, which filled at the bid and at the ask on consecutive
+snapshots, made a paper profit on 99% of round trips.
+
+**Default thresholds (FIX_PLAN P6-2)** come from measuring the signals on 30,000 replay snapshots (2023-01-19 12:09–14:15
+UTC, Python engine and the served DeepLOB). Entry thresholds sit near the 98th–99th percentile of each signal:
+
+| Key | Value | Measured | Old value |
+|---|---|---|---|
+| `ofi_threshold` | 0.13 | \|OFI\| 98th pct 0.13, max 0.17 | 0.3 (never reached) |
+| `confidence_threshold` | 0.42 | P(up) 90th pct 0.42, median 0.26 | 0.15 (passed 75% of the time) |
+| `exit_confidence` | 0.45 | P(down) 95th pct 0.46 | 0.3, hard-coded |
+| `spoof_threshold` | 0.3 | 99th pct 0.30, 99.9th 0.45 | 0.6 (never reached) |
+| `z_score_threshold` | 2.5 | \|z\| > 2.5 on 7.5% of snapshots | 2.0 (16%) |
+| `stop_loss_pct` / `take_profit_pct` | 0.10% / 0.15% | 3-minute \|return\| 90th pct 0.14%, 99th 0.21% | 1.5% / 3% (never reached) |
+| `vpin_max` | 0.7 | VPIN is always 0 on the replay: it needs trade prints, which the L2 data lacks | unchanged |
+
+Re-measure if the model, the analytics formulas or the market change:
+
+```bash
+cd backend
+python scripts/strategy/measure_signals.py --start 3300000 --rows 30000 --out signals.csv   # ~5 min, prints quantiles
+python scripts/strategy/backtest.py signals.csv                                            # per-strategy trades and PnL
+```
+
+On two 2-hour slices (tuning: 2023-01-19 12:09 UTC; holdout: 2023-01-20 05:34 UTC), realized PnL per strategy was
+momentum +$329 / +$131, mean reversion −$175 / −$196, spoofing counter +$35 / −$10 and market making −$488 / −$302.
+That's without fees: a 0.1% taker fee costs about $20 per round trip at 0.5 BTC, far more than any strategy's average
+trade (momentum ≈ $1.60), so none of them is profitable after costs (FIX_PLAN P6-3).
 
 ## Tests
 

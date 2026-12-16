@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 8/10 · Phase 3: 6/9 · Phase 4: 13/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 0/2 · Phase 7: 10/11
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 8/11 · Phase 3: 6/9 · Phase 4: 13/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 2/4 · Phase 7: 10/11
 
 ---
 
@@ -109,6 +109,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
   - ✅ **Done 2026-12-15:** the worker passes the processed snapshot (found while doing P2-3).
 - [ ] **P2-9 AlertManager escalation never resets.** `alert_counts` only grows, so after 3 `SPOOFING` (or 5 `HEAVY_IMBALANCE`) alerts in a session's lifetime, every later one is escalated. Fix: count occurrences within a time window.
 - [ ] **P2-10 The C++ engine does not make the backend faster.** It computes only the cheap core; the Python-only part (KMeans, detectors, GARCH) still runs per snapshot. `POST /engine/benchmark` measured C++ (gRPC round trip) at 0.28× the Python engine's speed on Docker Desktop/Windows. Fix: measure in the Linux deployment; then either move more of the Python-only part to C++ or drop the C++ path.
+- [ ] **P2-11 VPIN is always 0 on replay.** VPIN buckets need trade prints, and the L2 dataset has none (max 0.0 over 60k
+  snapshots), so `vpin` and anything built on it (`vpin_max`, VPIN alerts) do nothing in REPLAY. Either estimate volume from
+  book changes or hide VPIN when there are no trades.
 
 ---
 
@@ -240,8 +243,25 @@ predictions, replay analytics and strategy P&L are not meaningful.
 
 ## Phase 6 — Strategy realism
 
-- [ ] **P6-1 MarketMaking assumes instant passive fills.** Fix: model fill probability or queue position, or document that it's an upper bound.
-- [ ] **P6-2 Strategy thresholds depend on the broken scales above** (P2-1). Re-tune them after Phase 2.
+- [x] ~~**P6-1 MarketMaking assumes instant passive fills.** Fix: model fill probability or queue position, or document that it's an upper bound.~~
+  - ✅ **Done 2026-12-16:** `MarketMakingStrategy` rests one quote at the touch and fills it only when the market trades
+    through it (bid fills when best bid < quote, ask when best ask > quote). Entry quotes are cancelled after
+    `quote_timeout_seconds`; an exit quote one spread away is closed across the spread if it times out. On a 2-hour holdout
+    slice the old version made +$1,267 on 14,950 round trips (100% winners); the new one makes −$302 on 235 (adverse
+    selection). Also fixed: naive vs aware timestamps in the duration checks (`_parse_ts`). Tests: `tests/test_strategy.py`.
+- [x] ~~**P6-2 Strategy thresholds depend on the broken scales above** (P2-1). Re-tune them after Phase 2.~~
+  - ✅ **Done 2026-12-16:** measured every signal on 30k replay snapshots with the Python engine and the retrained model
+    (`backend/scripts/strategy/measure_signals.py`). `ofi_threshold` 0.3 and `spoof_threshold` 0.6 were never reached,
+    `confidence_threshold` 0.15 passed 75% of the time, and the 1.5% / 3% stop and target were never hit. New defaults sit near
+    the 98th–99th percentile; the exit probability is configurable (`exit_confidence`). Checked on a separate 2-hour slice with
+    `backend/scripts/strategy/backtest.py`. Strategy Arena sliders now cover the new stop/target range. Table:
+    [backend.md § Paper trading](architecture/backend.md#paper-trading).
+- [ ] **P6-3 No fees or slippage.** Paper PnL ignores trading costs. A 0.1% taker fee (≈ $20 per round trip at 0.5 BTC)
+  exceeds every strategy's average trade, so the PnL the UI shows overstates results. Fix: add a configurable fee per side
+  (maker/taker) to `_open_position`/`_close_position` and show gross and net PnL.
+- [ ] **P6-4 Mean reversion loses on every slice measured** (−$175 and −$196 over two 2-hour slices, 40% winners), and VPIN,
+  its toxicity filter, is always 0 on replay (see P2-11). Rethink the signal (e.g. a longer window than 100 snapshots ≈ 25 s)
+  or switch it off by default.
 
 ---
 

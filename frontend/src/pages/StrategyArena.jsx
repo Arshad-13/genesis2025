@@ -90,14 +90,14 @@ const StrategyCard = ({ name, keyName, stats, config, onConfigChange, onToggle }
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", color: "#94a3b8" }}>
               <span>Stop Loss %:</span>
-              <span>{((config?.stop_loss_pct || 0.01) * 100).toFixed(1)}%</span>
+              <span>{((config?.stop_loss_pct || 0.001) * 100).toFixed(2)}%</span>
             </div>
             <input
               type="range"
-              min="0.005"
-              max="0.05"
-              step="0.005"
-              value={config?.stop_loss_pct || 0.015}
+              min="0.0005"
+              max="0.01"
+              step="0.0005"
+              value={config?.stop_loss_pct || 0.001}
               onChange={(e) => onConfigChange(keyName, { stop_loss_pct: parseFloat(e.target.value) })}
               style={{ width: "100%", accentColor: ACCENT }}
             />
@@ -106,14 +106,14 @@ const StrategyCard = ({ name, keyName, stats, config, onConfigChange, onToggle }
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", color: "#94a3b8" }}>
               <span>Take Profit %:</span>
-              <span>{((config?.take_profit_pct || 0.03) * 100).toFixed(1)}%</span>
+              <span>{((config?.take_profit_pct || 0.0015) * 100).toFixed(2)}%</span>
             </div>
             <input
               type="range"
-              min="0.01"
-              max="0.1"
-              step="0.01"
-              value={config?.take_profit_pct || 0.03}
+              min="0.0005"
+              max="0.02"
+              step="0.0005"
+              value={config?.take_profit_pct || 0.0015}
               onChange={(e) => onConfigChange(keyName, { take_profit_pct: parseFloat(e.target.value) })}
               style={{ width: "100%", accentColor: ACCENT }}
             />

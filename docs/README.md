@@ -19,9 +19,9 @@ Start here. Each page covers one topic and points to the code it describes.
 ## Status in one paragraph
 
 The platform runs end to end: replay from TimescaleDB or a CSV, a live Binance feed, Python and C++ analytics,
-DeepLOB predictions, four paper-trading strategies and a React UI. However, **the training data and the replay database have
-scrambled price and volume columns**, so model predictions and replay analytics are not meaningful yet. Fixing
-that is Phase 1 of the [fix plan](FIX_PLAN.md). Read the fix plan before trusting any number the platform shows.
+DeepLOB predictions, four paper-trading strategies and a React UI. The scrambled dataset columns were fixed and the model
+was retrained in December 2026, but the model is only slightly better than always predicting "neutral", and the strategies
+are paper-traded without fees. Read the [fix plan](FIX_PLAN.md) before trusting any number the platform shows.
 
 ## Keeping these docs current
 
