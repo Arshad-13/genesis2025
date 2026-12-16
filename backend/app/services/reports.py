@@ -77,7 +77,7 @@ class CSVReportService:
         # Write CSV file
         try:
             with open(local_path, 'w', newline='') as csvfile:
-                fieldnames = ['id', 'timestamp', 'side', 'price', 'size', 'type', 'pnl', 'confidence']
+                fieldnames = ['id', 'timestamp', 'side', 'price', 'size', 'type', 'pnl', 'gross_pnl', 'fee', 'liquidity', 'confidence']
                 writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
                 
                 writer.writeheader()
@@ -89,7 +89,10 @@ class CSVReportService:
                         'price': trade.get('price', 0),
                         'size': trade.get('size', 0),
                         'type': trade.get('type', ''),
-                        'pnl': trade.get('pnl', 0),
+                        'pnl': trade.get('pnl', 0),  # net of fees (FIX_PLAN P6-3)
+                        'gross_pnl': trade.get('gross_pnl', trade.get('pnl', 0)),
+                        'fee': trade.get('fee', 0),
+                        'liquidity': trade.get('liquidity', ''),
                         'confidence': trade.get('confidence', 0)
                     })
             
@@ -117,6 +120,7 @@ class CSVReportService:
                 "stats": {
                     "total_trades": total_trades,
                     "total_pnl": round(total_pnl, 2),
+                    "total_fees": round(strategy_stats.get('fees', 0.0), 2),
                     "winning_trades": winning_trades,
                     "losing_trades": losing_trades,
                     "win_rate": round(win_rate, 1)

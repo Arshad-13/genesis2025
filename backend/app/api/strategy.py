@@ -56,7 +56,8 @@ async def stop_strategy(session_id: str, user_id: int = Depends(get_current_user
     if strategy.trades:
         try:
             strategy_stats = {
-                'realized': strategy.pnl,
+                'realized': strategy.pnl,  # net of fees
+                'fees': sum(s.fees for s in strategy.strategies.values()),
                 'position': strategy.position
             }
             report_info = csv_service.generate_trades_csv(session_id, strategy.trades, strategy_stats, user_id=user_id)

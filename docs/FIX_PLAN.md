@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3: 8/9 · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 2/4 · Phase 7: 10/11
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3: 8/9 · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 3/4 · Phase 7: 10/11
 
 ---
 
@@ -271,9 +271,13 @@ predictions, replay analytics and strategy P&L are not meaningful.
     the 98th–99th percentile; the exit probability is configurable (`exit_confidence`). Checked on a separate 2-hour slice with
     `backend/scripts/strategy/backtest.py`. Strategy Arena sliders now cover the new stop/target range. Table:
     [backend.md § Paper trading](architecture/backend.md#paper-trading).
-- [ ] **P6-3 No fees or slippage.** Paper PnL ignores trading costs. A 0.1% taker fee (≈ $20 per round trip at 0.5 BTC)
+- [x] ~~**P6-3 No fees or slippage.** Paper PnL ignores trading costs. A 0.1% taker fee (≈ $20 per round trip at 0.5 BTC)~~
   exceeds every strategy's average trade, so the PnL the UI shows overstates results. Fix: add a configurable fee per side
   (maker/taker) to `_open_position`/`_close_position` and show gross and net PnL.
+  - ✅ **Done 2026-12-16:** `maker_fee_pct` (0.02%) / `taker_fee_pct` (0.05%) per strategy config; market-making passive
+    fills pay maker, everything else taker. `realized` is net; `gross_realized` and `fees` are reported per strategy and for
+    the portfolio, in trade reports (`gross_pnl`, `fee`, `liquidity`) and on Market Predict ("REALIZED (NET)", fees below).
+    Net of fees every strategy loses on the holdout slice (momentum +$131 gross → −$708 net). Slippage is still not modelled.
 - [ ] **P6-4 Mean reversion loses on every slice measured** (−$175 and −$196 over two 2-hour slices, 40% winners), and VPIN,
   its toxicity filter, is always 0 on replay (see P2-11). Rethink the signal (e.g. a longer window than 100 snapshots ≈ 25 s)
   or switch it off by default.

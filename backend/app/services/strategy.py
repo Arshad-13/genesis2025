@@ -25,7 +25,10 @@ def _parse_ts(timestamp) -> datetime:
 class BaseStrategy:
     def __init__(self, name: str):
         self.name = name
-        self.pnl = 0.0
+        self.pnl = 0.0          # realized, net of fees
+        self.gross_pnl = 0.0    # realized, before fees
+        self.fees = 0.0         # fees paid on closed and open positions
+        self.entry_fee = 0.0    # fee paid on the open position's entry
         self.position = 0.0  # Contracts/Coins
         self.entry_price = 0.0
         self.trades = []
@@ -50,6 +53,11 @@ class BaseStrategy:
             "vpin_max": 0.7,              # VPIN needs trade prints; the L2 replay has none, so it reads 0
             "spoof_threshold": 0.3,       # spoofing_risk (0-1, FIX_PLAN P2-1) 99th pct; old 0.6 never reached
             "quote_timeout_seconds": 5.0, # market making: cancel or give up on a passive quote after this
+
+            # Trading costs per side, as a fraction of notional (FIX_PLAN P6-3). Assumed rates, typical of a
+            # base-tier crypto perpetual-futures account; set both to 0 for gross PnL.
+            "maker_fee_pct": 0.0002,      # passive fills (market-making quotes)
+            "taker_fee_pct": 0.0005,      # orders that cross the spread, and risk exits
         }
 
     def start(self):
@@ -63,6 +71,9 @@ class BaseStrategy:
         self.position = 0.0
         self.entry_price = 0.0
         self.pnl = 0.0
+        self.gross_pnl = 0.0
+        self.fees = 0.0
+        self.entry_fee = 0.0
         self.trades = []
         self.is_active = False
         self.entry_time = None
@@ -71,10 +82,16 @@ class BaseStrategy:
     def cancel_orders(self):
         """Drop any simulated resting orders. Only MarketMakingStrategy keeps them."""
 
-    def _open_position(self, side_multiplier, price, side_str, timestamp, confidence=1.0):
+    def _fee(self, price, size, liquidity):
+        rate = self.config["maker_fee_pct"] if liquidity == "maker" else self.config["taker_fee_pct"]
+        return abs(price * size) * rate
+
+    def _open_position(self, side_multiplier, price, side_str, timestamp, confidence=1.0, liquidity="taker"):
         self.position = side_multiplier * self.config["position_size"]
         self.entry_price = price
         self.entry_time = _parse_ts(timestamp)
+        self.entry_fee = self._fee(price, self.position, liquidity)
+        self.fees += self.entry_fee
             
         trade = {
             "id": len(self.trades) + 1,
@@ -85,19 +102,24 @@ class BaseStrategy:
             "type": "ENTRY",
             "confidence": confidence,
             "pnl": 0.0,
+            "fee": self.entry_fee,
+            "liquidity": liquidity,
             "strategy": self.name
         }
         self.trades.append(trade)
         logger.info(f"[{self.name}] ENTRY: {side_str} @ {price:.2f}")
         return trade
 
-    def _close_position(self, price, side_str, timestamp):
-        trade_pnl = 0.0
+    def _close_position(self, price, side_str, timestamp, liquidity="taker"):
         if self.position > 0:
-            trade_pnl = (price - self.entry_price) * self.position
+            gross = (price - self.entry_price) * self.position
         else:
-            trade_pnl = (self.entry_price - price) * abs(self.position)
-            
+            gross = (self.entry_price - price) * abs(self.position)
+        exit_fee = self._fee(price, self.position, liquidity)
+        trade_pnl = gross - self.entry_fee - exit_fee  # net of both sides' fees
+
+        self.gross_pnl += gross
+        self.fees += exit_fee
         self.pnl += trade_pnl
         
         trade = {
@@ -108,13 +130,17 @@ class BaseStrategy:
             "size": abs(self.position),
             "type": "EXIT",
             "pnl": trade_pnl,
+            "gross_pnl": gross,
+            "fee": exit_fee,
+            "liquidity": liquidity,
             "strategy": self.name
         }
         self.trades.append(trade)
-        logger.info(f"[{self.name}] EXIT: {side_str} @ {price:.2f} (PnL: {trade_pnl:.2f})")
-        
+        logger.info(f"[{self.name}] EXIT: {side_str} @ {price:.2f} (PnL: {trade_pnl:.2f} net, fees {self.entry_fee + exit_fee:.2f})")
+
         self.position = 0.0
         self.entry_price = 0.0
+        self.entry_fee = 0.0
         self.entry_time = None
         return trade
 
@@ -312,12 +338,13 @@ class MarketMakingStrategy(BaseStrategy):
                 self.order = None
                 if order["purpose"] == "entry":
                     direction = 1.0 if order["side"] == "BUY" else -1.0
-                    trade = self._open_position(direction, order["price"], order["side"], timestamp, order["confidence"])
+                    trade = self._open_position(direction, order["price"], order["side"], timestamp, order["confidence"],
+                                                liquidity="maker")
                     exit_side = "SELL" if direction > 0 else "BUY"
                     exit_price = order["price"] + direction * order["spread"]
                     self._quote(exit_side, exit_price, order["spread"], timestamp, "exit")
                     return trade
-                return self._close_position(order["price"], order["side"], timestamp)
+                return self._close_position(order["price"], order["side"], timestamp, liquidity="maker")
 
             age = (_parse_ts(timestamp) - order["placed"]).total_seconds()
             if order["purpose"] == "entry" and not self.is_active:
@@ -446,6 +473,8 @@ class PortfolioEngine:
             unrealized_pnl += strat_unrealized
             strategy_stats[name] = {
                 "realized": float(s.pnl),
+                "gross_realized": float(s.gross_pnl),
+                "fees": float(s.fees),
                 "unrealized": float(strat_unrealized),
                 "total": float(s.pnl + strat_unrealized),
                 "position": float(s.position),
@@ -455,7 +484,9 @@ class PortfolioEngine:
         return {
             "trade_event": trade_event,
             "pnl": {
-                "realized": float(self.pnl),
+                "realized": float(self.pnl),  # net of fees
+                "gross_realized": float(sum(s.gross_pnl for s in self.strategies.values())),
+                "fees": float(sum(s.fees for s in self.strategies.values())),
                 "unrealized": float(unrealized_pnl),
                 "total": float(self.pnl + unrealized_pnl),
                 "position": float(self.position),

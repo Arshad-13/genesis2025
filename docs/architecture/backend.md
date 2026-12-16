@@ -126,7 +126,11 @@ thread every 10 s once it has 50 snapshots.
 `PortfolioEngine` (`app/services/strategy.py`) runs four strategies on every snapshot that has a model prediction:
 momentum (OFI), mean reversion, spoofing counter-trade and market making. Each has its own config (`/strategy/{id}/config`;
 saved profiles override the defaults). Stopping a strategy writes a CSV trade report to `REPORTS_DIR`.
-There are no fees or slippage, and a portfolio circuit breaker stops everything at −$50 realized.
+PnL is net of fees: `taker_fee_pct` (0.05%) on orders that cross the spread and on risk exits, `maker_fee_pct` (0.02%) on
+passive market-making fills (FIX_PLAN P6-3). These are assumed base-tier perpetual-futures rates, not checked against an
+exchange; set both to 0 for gross PnL. `/strategy` updates carry `realized` (net), `gross_realized` and `fees`, and trade
+reports have `pnl`, `gross_pnl`, `fee` and `liquidity` columns. There's no slippage model. A portfolio circuit breaker stops
+everything at −$50 realized, which fees alone reach after a few round trips at the default 0.5 BTC size.
 
 | Strategy | Enters | Exits |
 |---|---|---|
@@ -165,10 +169,11 @@ python scripts/strategy/measure_signals.py --start 3300000 --rows 30000 --out si
 python scripts/strategy/backtest.py signals.csv                                            # per-strategy trades and PnL
 ```
 
-On two 2-hour slices (tuning: 2023-01-19 12:09 UTC; holdout: 2023-01-20 05:34 UTC), realized PnL per strategy was
+On two 2-hour slices (tuning: 2023-01-19 12:09 UTC; holdout: 2023-01-20 05:34 UTC), gross PnL per strategy was
 momentum +$329 / +$131, mean reversion −$175 / −$196, spoofing counter +$35 / −$10 and market making −$488 / −$302.
-That's without fees: a 0.1% taker fee costs about $20 per round trip at 0.5 BTC, far more than any strategy's average
-trade (momentum ≈ $1.60), so none of them is profitable after costs (FIX_PLAN P6-3).
+After the default fees (≈ $10 per taker round trip at 0.5 BTC, ≈ $4 maker) every strategy loses on the holdout slice:
+momentum −$708, mean reversion −$1,863, spoofing counter −$1,226, market making −$1,950. Momentum's gross edge
+(≈ $1.60 per trade) is far below its costs. `backtest.py --no-fees` prints the gross figures.
 
 ## Tests
 

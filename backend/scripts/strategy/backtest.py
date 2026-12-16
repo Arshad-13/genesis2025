@@ -4,7 +4,8 @@
     python scripts/strategy/backtest.py signals.csv --module old_strategy.py   # compare another version
 
 Prints entries, round trips, realized PnL and win rate per strategy. The circuit breaker is disabled
-so each strategy runs the whole slice. Like the live engine: no fees, no slippage.
+so each strategy runs the whole slice. PnL is net of the strategies' maker/taker fees (FIX_PLAN P6-3);
+pass --no-fees for gross. No slippage.
 """
 import argparse
 import importlib.util
@@ -34,6 +35,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("signals")
     ap.add_argument("--module", help="path to a strategy.py to test instead of app.services.strategy")
+    ap.add_argument("--no-fees", action="store_true", help="set maker and taker fees to 0")
     args = ap.parse_args()
 
     mod = load_module(args.module)
@@ -41,6 +43,9 @@ def main():
     d = pd.read_csv(args.signals)
     engine = mod.PortfolioEngine()
     engine.max_drawdown = float("-inf")
+    if args.no_fees:
+        for s in engine.strategies.values():
+            s.config.update(maker_fee_pct=0.0, taker_fee_pct=0.0)
     engine.start()
     for r in d.itertuples(index=False):
         if pd.isna(r.p_up):
@@ -52,13 +57,14 @@ def main():
         engine.process_signal(pred, snap)
 
     print(f"{d.ts.iloc[0]} -> {d.ts.iloc[-1]}  ({args.module or 'app.services.strategy'})")
-    print(f"{'strategy':18} {'entries':>7} {'exits':>6} {'realized':>10} {'win%':>6} {'avg/trade':>10}")
+    print(f"{'strategy':18} {'entries':>7} {'exits':>6} {'gross':>10} {'fees':>9} {'net':>10} {'win%':>6} {'net/trade':>10}")
     for name, s in engine.strategies.items():
         exits = [t for t in s.trades if t["type"] == "EXIT"]
         entries = sum(t["type"] == "ENTRY" for t in s.trades)
         win = f"{100 * sum(t['pnl'] > 0 for t in exits) / len(exits):.0f}" if exits else "-"
         avg = f"{s.pnl / len(exits):.3f}" if exits else "-"
-        print(f"{name:18} {entries:7d} {len(exits):6d} {s.pnl:10.2f} {win:>6} {avg:>10}")
+        gross, fees = getattr(s, "gross_pnl", s.pnl), getattr(s, "fees", 0.0)
+        print(f"{name:18} {entries:7d} {len(exits):6d} {gross:10.2f} {fees:9.2f} {s.pnl:10.2f} {win:>6} {avg:>10}")
 
 
 if __name__ == "__main__":

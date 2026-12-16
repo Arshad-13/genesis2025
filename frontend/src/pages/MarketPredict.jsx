@@ -211,6 +211,7 @@ const MarketPredict = () => {
                     setStats(s => ({
                         ...s,
                         realized: latest.strategy.pnl.realized || 0,
+                        fees: latest.strategy.pnl.fees || 0,
                         unrealized: latest.strategy.pnl.unrealized || 0,
                         total: latest.strategy.pnl.total || 0,
                         position: latest.strategy.pnl.position || 0
@@ -319,7 +320,7 @@ const MarketPredict = () => {
                     <div style={{ width: "25%", display: "flex", flexDirection: "column", gap: "12px", minHeight: 0 }}>
                         <GenesisPanel title="PERFORMANCE" style={{ flexShrink: 0 }}>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", padding: "8px" }}>
-                                <MetricBox label="REALIZED" value={(stats.realized || 0).toFixed(2)} color={stats.realized >= 0 ? "#4ade80" : "#f87171"} sub="$ USD" />
+                                <MetricBox label="REALIZED (NET)" value={(stats.realized || 0).toFixed(2)} color={stats.realized >= 0 ? "#4ade80" : "#f87171"} sub={`$ USD · fees ${(stats.fees || 0).toFixed(2)}`} />
                                 <MetricBox label="UNREALIZED" value={(stats.unrealized || 0).toFixed(2)} color={stats.unrealized >= 0 ? "#60a5fa" : "#f87171"} sub="$ USD" />
                                 <MetricBox label="TOTAL PNL" value={(stats.total || 0).toFixed(2)} color={stats.total >= 0 ? ACCENT : "#ef4444"} />
                                 <MetricBox label="POSITION" value={stats.position} color="#facc15" sub="Contracts" />

@@ -76,7 +76,12 @@ class TestMarketMakingFills:
         assert mm.process_signal(LEAN_UP, snap(20000.0, 20000.1, 2)) is None  # ask at 20000.1, not through
         trade = mm.process_signal(LEAN_UP, snap(20000.1, 20000.2, 3))
         assert trade["type"] == "EXIT" and trade["price"] == pytest.approx(20000.1)
-        assert trade["pnl"] == pytest.approx(0.1 * mm.config["position_size"])
+        size = mm.config["position_size"]
+        assert trade["gross_pnl"] == pytest.approx(0.1 * size)
+        # Both legs filled passively: maker fee on each side
+        maker = mm.config["maker_fee_pct"]
+        assert trade["liquidity"] == "maker" and mm.trades[0]["liquidity"] == "maker"
+        assert trade["pnl"] == pytest.approx(0.1 * size - (20000.0 + 20000.1) * size * maker)
         assert mm.position == 0
 
     def test_unfilled_exit_crosses_the_spread_after_timeout(self):
@@ -160,3 +165,43 @@ class TestRetunedThresholds:
         s = MomentumBreakoutStrategy()
         # 99th percentile 3-minute move measured on the replay data was ~0.21%
         assert s.config["stop_loss_pct"] < 0.0021 and s.config["take_profit_pct"] < 0.0021
+
+
+class TestFees:
+    """Paper PnL is net of maker/taker fees (FIX_PLAN P6-3)."""
+
+    def test_taker_round_trip_pays_taker_fee_on_both_sides(self):
+        s = active(MomentumBreakoutStrategy())
+        size, taker = s.config["position_size"], s.config["taker_fee_pct"]
+        s.process_signal({"up": 0.45, "neutral": 0.4, "down": 0.15}, snap(20000.0, 20000.1, 0, ofi=0.15))
+        trade = s.process_signal({"up": 0.1, "neutral": 0.4, "down": 0.5}, snap(20010.0, 20010.1, 1, ofi=0.0))
+        gross = (20010.0 - 20000.1) * size
+        fees = (20000.1 + 20010.0) * size * taker
+        assert trade["gross_pnl"] == pytest.approx(gross)
+        assert trade["pnl"] == pytest.approx(gross - fees)
+        assert s.pnl == pytest.approx(gross - fees) and s.gross_pnl == pytest.approx(gross)
+        assert s.fees == pytest.approx(fees)
+
+    def test_zero_fees_give_gross_pnl(self):
+        s = active(MomentumBreakoutStrategy())
+        s.config.update(maker_fee_pct=0.0, taker_fee_pct=0.0)
+        s.process_signal({"up": 0.45, "neutral": 0.4, "down": 0.15}, snap(20000.0, 20000.1, 0, ofi=0.15))
+        trade = s.process_signal({"up": 0.1, "neutral": 0.4, "down": 0.5}, snap(20010.0, 20010.1, 1, ofi=0.0))
+        assert trade["pnl"] == pytest.approx(trade["gross_pnl"]) and s.fees == 0
+
+    def test_portfolio_reports_gross_net_and_fees(self):
+        engine = PortfolioEngine()
+        engine.start()
+        engine.process_signal({"up": 0.45, "neutral": 0.4, "down": 0.15}, snap(20000.0, 20000.1, 0, ofi=0.15))
+        out = engine.process_signal({"up": 0.1, "neutral": 0.4, "down": 0.5}, snap(20010.0, 20010.1, 1, ofi=0.0))
+        pnl = out["pnl"]
+        assert all(s.position == 0 for s in engine.strategies.values())
+        assert pnl["fees"] > 0
+        assert pnl["realized"] == pytest.approx(pnl["gross_realized"] - pnl["fees"])
+        assert pnl["strategies"]["momentum"]["fees"] == pytest.approx(pnl["fees"])
+
+    def test_reset_clears_fee_totals(self):
+        s = active(MomentumBreakoutStrategy())
+        s.process_signal({"up": 0.45, "neutral": 0.4, "down": 0.15}, snap(20000.0, 20000.1, 0, ofi=0.15))
+        s.reset()
+        assert s.fees == 0 and s.gross_pnl == 0 and s.entry_fee == 0
