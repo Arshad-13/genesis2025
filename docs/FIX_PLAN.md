@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2 complete · Phase 3 complete · Phase 4 complete · Phase 5 complete · Phase 6 complete · Phase 7 complete
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 11/12 (P2-12 optional) · Phase 3 complete · Phase 4 complete · Phase 5 complete · Phase 6 complete · Phase 7 complete
 
 ---
 
@@ -112,13 +112,16 @@ predictions, replay analytics and strategy P&L are not meaningful.
     `alert_counts` stays as the lifetime total for stats. Test: `test_escalation_resets_after_quiet_window`.
 - [x] ~~**P2-10 The C++ engine does not make the backend faster.** It computes only the cheap core; the Python-only part (KMeans, detectors, GARCH) still runs per snapshot. `POST /engine/benchmark` measured C++ (gRPC round trip) at 0.28× the Python engine's speed on Docker Desktop/Windows. Fix: measure in the Linux deployment; then either move more of the Python-only part to C++ or drop the C++ path.~~
   - ✅ **Done 2026-12-16 (C++ made optional, Python is the default):** measured end to end through `SnapshotProcessor`
-    inside the backend container (container-to-container gRPC, as deployed), 3,000 replay rows, after warm-up: Python path
-    1.72 ms mean / 1.12 ms p50, C++ path 2.77 ms / 1.96 ms. The C++ core replaces only 17% of the Python work (0.21 ms);
-    the gRPC round trip alone is 1.16 ms mean (0.73 ms p50), 5.5× the work it replaces, so moving more to C++ still pays
-    the round trip and would save < 0.5 ms per snapshot at ~4 snapshots/s. `USE_CPP_ENGINE` now defaults to `false`;
-    `cpp-analytics` is behind the compose profile `cpp`; CI builds it with `--profile cpp`. The C++ code and the parity
-    tests are kept. `POST /engine/benchmark` compares the full Python engine with the C++ core only (documented);
-    `backend/scripts/benchmark/engine_end_to_end.py` is the end-to-end measurement.
+    inside the backend container (container-to-container gRPC, as deployed), 3,000 replay rows, after warm-up, with no
+    sessions running: Python path 0.36–0.42 ms mean, C++ path 0.70–0.76 ms (two runs), so the C++ path is about **2× slower**.
+    The C++ core replaces only 18% of the Python work (0.07 ms); the gRPC round trip for it is 0.28 ms, of which the C++
+    compute is ~0.02 ms and the rest is transport (an empty RPC takes 0.13 ms p50). A first run gave 1.72 vs 2.77 ms; it
+    was taken while replay sessions were still streaming through the same 1-CPU C++ container, so its absolute numbers
+    were inflated (the ratio was similar). For scale: DeepLOB inference is ~7 ms per snapshot, so the whole analytics
+    engine is ~5% of per-snapshot compute. `USE_CPP_ENGINE` now defaults to `false`; `cpp-analytics` is behind the compose
+    profile `cpp`; CI builds it with `--profile cpp`. The C++ code and the parity tests are kept. `POST /engine/benchmark`
+    compares the full Python engine with the C++ core only (documented); `backend/scripts/benchmark/engine_end_to_end.py`
+    is the end-to-end measurement (run it with no sessions streaming). How to make C++ actually faster: P2-12.
 - [x] ~~**P2-11 VPIN is always 0 on replay.** VPIN buckets need trade prints, and the L2 dataset has none (max 0.0 over 60k~~
   snapshots), so `vpin` and anything built on it (`vpin_max`, VPIN alerts) do nothing in REPLAY. Either estimate volume from
   book changes or hide VPIN when there are no trades.
@@ -126,6 +129,23 @@ predictions, replay analytics and strategy P&L are not meaningful.
     trades `vpin` is 0 and the VPIN chart shows "n/a: this feed has no trade prints". Also fixed: VPIN was non-zero only on the
     snapshot that completed a bucket; the last value is now held. The live Binance depth stream has no trades either.
     Estimating volume from book changes is not done. Tests: `tests/test_vpin.py`.
+
+- [ ] **P2-12 Make the C++ engine pay off (optional).** Measured on 3,000 replay rows (see P2-10), per snapshot: Python path
+  0.36 ms = validate/prepare 0.06 + core 0.07 + extended 0.33 (rolling `np.std` ~0.12, sklearn `KMeans.predict` ~0.10 incl.
+  input validation, advanced anomaly detectors ~0.10). C++ compute for the core is ~0.02 ms, but the gRPC hop costs 0.13–0.28 ms.
+  The service design is what loses, not C++. In order of payoff per effort:
+  1. **Python hot spots first (no C++):** incremental mean/variance instead of `np.std` over deques; KMeans prediction as a
+     numpy argmin over the 4-D centroids (skips sklearn's per-call validation); vectorise the detector loops. Likely halves
+     the Python path.
+  2. **Run C++ in-process** with a pybind11 module built from `cpp_engine/src/analytics_engine.cpp` (replace the protobuf
+     in/out types with plain structs; keep the gRPC server as a thin wrapper). Removes the 0.13–0.28 ms transport, so the core
+     drops from 0.07 to ~0.02 ms.
+  3. **Port the extended analytics to C++** (rolling stats, regime centroid lookup, detectors) behind the same module; keep
+     KMeans *fitting* in Python (background, every 10 s) and pass the centroids in. Expected total well under 0.1 ms.
+  4. Build fixes either way: `CMAKE_BUILD_TYPE=Release` (the image is built without optimisation flags) and lift the 1-CPU
+     compose limit if the service stays.
+  Context: DeepLOB inference is ~7 ms per snapshot, ~20× the whole analytics path, so none of this changes end-to-end latency
+  much; it matters for running many sessions per backend.
 
 ---
 

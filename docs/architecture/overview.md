@@ -28,7 +28,7 @@ It streams the results to a React dashboard.
 | Service | Directory | Language | Port | Role |
 |---|---|---|---|---|
 | `timescaledb` | (image `timescale/timescaledb:2.14.2-pg14`) | — | 5433 on the host | Historical order book (`l2_orderbook` hypertable), users and alert rules |
-| `cpp-analytics` | `cpp_engine/` | C++17 + gRPC | 50051 | Optional (`--profile cpp`, `USE_CPP_ENGINE=true`): core per-snapshot features. Off by default: the gRPC round trip makes it ~60% slower end to end than Python (FIX_PLAN P2-10) |
+| `cpp-analytics` | `cpp_engine/` | C++17 + gRPC | 50051 | Optional (`--profile cpp`, `USE_CPP_ENGINE=true`): core per-snapshot features. Off by default: the gRPC round trip makes it ~2× slower end to end than Python (FIX_PLAN P2-10) |
 | `market-ingestor` | `market_ingestor/` | Python + gRPC | 6000 | Binance depth stream → gRPC stream of snapshots |
 | `backend` | `backend/` | Python 3.11, FastAPI | 8000 | Sessions, analytics orchestration, ML inference, strategies, auth, API |
 | frontend | `frontend/` | React 19 + Vite 7 | 5173 (dev) | Dashboards; not in docker-compose, run with `npm run dev` |
