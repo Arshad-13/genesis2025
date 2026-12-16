@@ -229,7 +229,7 @@ const displayedAnomalies = isModal ? anomalies : anomalies.slice(0, 2);
       {/* Render modal via portal */}
       {modalContent}
 
-      <style jsx>{`
+      <style>{`
         .anomaly-feed-container {
           height: 100%;
           overflow: hidden;

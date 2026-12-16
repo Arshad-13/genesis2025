@@ -66,7 +66,7 @@ export default function TradeFeed({ data }) {
         ))}
       </div>
 
-      <style jsx>{`
+      <style>{`
         .trade-feed-container {
           height: 100%;
           display: flex;

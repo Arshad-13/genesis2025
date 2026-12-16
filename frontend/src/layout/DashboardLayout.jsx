@@ -105,7 +105,7 @@ const DashboardLayout = React.memo(function DashboardLayout({
       modalComponent: (
         <div style={{ display: "flex", flexDirection: "column", gap: "16px", height: "100%" }}>
           <div style={{ flex: 1, overflow: "hidden" }}><FeaturePanel title="Spread" data={data} dataKey="spread" color="#f472b6" isSpread /></div>
-          <div style={{ flex: 1, overflow: "hidden" }}><FeaturePanel title="Order Book Imsbalance" data={data} dataKey="obi" color="#38bdf8" threshold={0.5} /></div>
+          <div style={{ flex: 1, overflow: "hidden" }}><FeaturePanel title="Order Book Imbalance" data={data} dataKey="obi" color="#38bdf8" threshold={0.5} /></div>
         </div>
       ),
     },

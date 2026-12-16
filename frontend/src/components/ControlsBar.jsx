@@ -30,14 +30,30 @@ export default function ControlsBar({
   const [metadata, setMetadata] = useState(null);
 
   useEffect(() => {
-    if (currentMode === "REPLAY" && sessionId) {
+    if (currentMode !== "REPLAY" || !sessionId) return;
+    // The session is created when the page's WebSocket connects, which can be after this
+    // first render: a 404 then means "not created yet", so retry for a few seconds.
+    let cancelled = false;
+    let timer = null;
+    const load = (attempt) => {
       fetch(`${BACKEND_HTTP}/replay/${sessionId}/metadata`, { credentials: 'include' })
-        .then(r => r.json())
+        .then(r => {
+          if (r.status === 404 && attempt < 10 && !cancelled) {
+            timer = setTimeout(() => load(attempt + 1), 1000);
+            return null;
+          }
+          return r.json();
+        })
         .then(d => {
-          if (d.status === "success") setMetadata(d);
+          if (!cancelled && d?.status === "success") setMetadata(d);
         })
         .catch(console.error);
-    }
+    };
+    load(0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [currentMode, sessionId]);
 
   const handleSeek = (val) => {

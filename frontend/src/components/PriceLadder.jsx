@@ -182,7 +182,7 @@ export default function PriceLadder({ snapshot }) {
           ))}
         </div>
 
-        <style jsx>{`
+        <style>{`
           @keyframes gapPulse {
             0%,
             100% {

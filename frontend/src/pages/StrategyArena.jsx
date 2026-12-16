@@ -215,6 +215,15 @@ export default function StrategyArena() {
   const handleToggle = (stratKey) => {
     const isCurrentlyActive = portfolioStats.strategies?.[stratKey]?.is_active;
     handleConfigChange(stratKey, { is_active: !isCurrentlyActive });
+    // The backend starts/stops the strategy right away, but stats only arrive with the next
+    // strategy update (while a replay is producing predictions): show the new state now.
+    setPortfolioStats(prev => ({
+      ...prev,
+      strategies: {
+        ...prev.strategies,
+        [stratKey]: { ...prev.strategies?.[stratKey], is_active: !isCurrentlyActive },
+      },
+    }));
   };
 
   const handleSaveProfile = () => {
