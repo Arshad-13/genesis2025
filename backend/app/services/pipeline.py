@@ -45,7 +45,6 @@ from app.state import (
     alert_audit_log,
     alert_system,
     analytics_executor,
-    data_buffer,
     inference_engine,
     inference_lock,
     manager,
@@ -157,9 +156,6 @@ async def session_analytics_worker_async(session: UserSession):
                 if triggered_alerts:
                     processed['custom_alerts'] = triggered_alerts
 
-                # Also update global buffer for backward compatibility
-                data_buffer.append(processed)
-
                 session.processed_snapshot_queue.put((processed, processing_time))
                 metrics.record_engine_latency(used_engine.replace("_fallback", ""), processing_time)
 
@@ -254,7 +250,7 @@ async def session_replay_loop(session: UserSession):
                 queue_size = session.raw_snapshot_queue.qsize()
                 if queue_size > BACKPRESSURE_THRESHOLD:
                     logger.warning(f"Session {session.session_id}: High backpressure ({queue_size}/{RAW_QUEUE_SIZE}), skipping snapshot")
-                    metrics.record_error("queue_backpressure")
+                    metrics.record_drop("queue_backpressure")
                     await asyncio.sleep(0.5)  # Slow down replay
                     continue
                 
@@ -262,7 +258,7 @@ async def session_replay_loop(session: UserSession):
                 consecutive_errors = 0  # Reset on success
             except queue.Full:
                 logger.warning(f"Session {session.session_id}: Queue full, dropping snapshot")
-                metrics.record_error("queue_full")
+                metrics.record_drop("queue_full")
                 consecutive_errors += 1
             
             # Replay speed
@@ -460,9 +456,6 @@ async def live_data_dispatcher():
                     except (queue.Full, AttributeError):
                         pass
             
-            # Also update global buffer for /features API
-            data_buffer.append(snapshot)
-            
         except Exception as e:
             logger.error(f"Live data dispatcher error: {e}")
             await asyncio.sleep(1)
@@ -509,7 +502,7 @@ async def live_grpc_loop():
                         raw_snapshot_queue.put_nowait(snapshot)
                         logger.debug("Successfully queued live snapshot")
                     except queue.Full:
-                        metrics.record_error("live_queue_full")
+                        metrics.record_drop("live_queue_full")
                         logger.warning("Live snapshot queue is full")
                         
         except Exception as e:

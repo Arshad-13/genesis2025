@@ -1,14 +1,14 @@
-"""Anomaly views derived from the recent-snapshot buffer."""
-from fastapi import APIRouter
+"""Anomaly views derived from one session's recent processed snapshots (?session_id=, caller's own; FIX_PLAN P3-8)."""
+from fastapi import APIRouter, Depends
 
-from app.state import data_buffer
+from app.api.deps import owned_snapshots
 
 router = APIRouter(tags=["Anomalies"])
 
 
 
 @router.get("/anomalies")
-def get_anomalies():
+def get_anomalies(snapshots: list = Depends(owned_snapshots)):
     """Return recent anomalies from the snapshot buffer, with per-type detail fields whitelisted."""
     ALLOWED_KEYS = {
         "LIQUIDITY_GAP": {"gap_count", "affected_levels", "total_gap_volume", "gap_severity_score"},
@@ -27,7 +27,7 @@ def get_anomalies():
     }
 
     anomalies = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 anomaly_type = a.get("type", "UNKNOWN")
@@ -43,10 +43,10 @@ def get_anomalies():
     return anomalies
 
 @router.get("/anomalies/liquidity-gaps")
-def get_liquidity_gaps():
+def get_liquidity_gaps(snapshots: list = Depends(owned_snapshots)):
     """Get recent liquidity gap events with detailed information."""
     gaps = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") == "LIQUIDITY_GAP":
@@ -62,10 +62,10 @@ def get_liquidity_gaps():
     return gaps
 
 @router.get("/anomalies/spoofing")
-def get_spoofing_events():
+def get_spoofing_events(snapshots: list = Depends(owned_snapshots)):
     """Get recent spoofing-like behavior events."""
     spoofing = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") == "SPOOFING":
@@ -81,10 +81,10 @@ def get_spoofing_events():
     return spoofing
 
 @router.get("/anomalies/quote-stuffing")
-def get_quote_stuffing_events():
+def get_quote_stuffing_events(snapshots: list = Depends(owned_snapshots)):
     """Get recent quote stuffing events (rapid order fire/cancel)."""
     events = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") == "QUOTE_STUFFING":
@@ -99,10 +99,10 @@ def get_quote_stuffing_events():
     return events
 
 @router.get("/anomalies/layering")
-def get_layering_events():
+def get_layering_events(snapshots: list = Depends(owned_snapshots)):
     """Get recent layering/spoofing events (stacked fake orders)."""
     events = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") == "LAYERING":
@@ -118,10 +118,10 @@ def get_layering_events():
     return events
 
 @router.get("/anomalies/momentum-ignition")
-def get_momentum_ignition_events():
+def get_momentum_ignition_events(snapshots: list = Depends(owned_snapshots)):
     """Get recent momentum ignition events (aggressive orders triggering algos)."""
     events = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") == "MOMENTUM_IGNITION":
@@ -137,10 +137,10 @@ def get_momentum_ignition_events():
     return events
 
 @router.get("/anomalies/wash-trading")
-def get_wash_trading_events():
+def get_wash_trading_events(snapshots: list = Depends(owned_snapshots)):
     """Get recent wash trading events (self-trading patterns)."""
     events = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") == "WASH_TRADING":
@@ -156,10 +156,10 @@ def get_wash_trading_events():
     return events
 
 @router.get("/anomalies/iceberg-orders")
-def get_iceberg_order_events():
+def get_iceberg_order_events(snapshots: list = Depends(owned_snapshots)):
     """Get recent iceberg order detections (hidden large orders)."""
     events = []
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") == "ICEBERG_ORDER":
@@ -177,7 +177,7 @@ def get_iceberg_order_events():
     return events
 
 @router.get("/anomalies/summary")
-def get_anomalies_summary():
+def get_anomalies_summary(snapshots: list = Depends(owned_snapshots)):
     """Get summary statistics of all advanced anomaly types."""
     summary = {
         "quote_stuffing": 0,
@@ -189,7 +189,7 @@ def get_anomalies_summary():
         "liquidity_gaps": 0
     }
     
-    for snap in data_buffer.get_all():
+    for snap in snapshots:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 anomaly_type = a.get("type", "").lower().replace("_", "")

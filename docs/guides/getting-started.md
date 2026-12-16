@@ -58,7 +58,7 @@ uvicorn app.main:app --reload --port 8000
 
 `backend/.env` defaults point at `127.0.0.1:5433` (TimescaleDB), `localhost:50051` (C++) and `localhost:6000` (ingestor).
 Without the C++ container, set `USE_CPP_ENGINE=false`. Without the database, auth and replay won't work, but the
-`/features`-style endpoints and the tests still do.
+unit tests still do.
 
 ## Live mode
 

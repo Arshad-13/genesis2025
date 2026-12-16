@@ -54,7 +54,7 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 
 | Variable | Default | Notes |
 |---|---|---|
-| `MAX_BUFFER_SIZE` | `100` | Process-wide recent-snapshot buffer (`/features`, `/anomalies`, `/lab`) |
+| `MAX_BUFFER_SIZE` | `100` | Recent processed snapshots kept per session (WebSocket history, `/features`, `/anomalies`, `/lab`) |
 | `RAW_QUEUE_SIZE` | `2000` | LIVE ingest queue |
 | `REPLAY_BATCH_SIZE` | `500` | Rows per DB replay fetch |
 | `BACKPRESSURE_THRESHOLD` | `1500` | Above this queue depth, DB replay **drops** the snapshot and pauses 0.5 s |

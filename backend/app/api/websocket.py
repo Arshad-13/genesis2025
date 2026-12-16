@@ -86,7 +86,7 @@ async def websocket_endpoint(
         # Send initial history
         await websocket.send_json({
             "type": "history",
-            "data": list(session.data_buffer),
+            "data": session.data_buffer.get_all(),
             "session_id": session_id,
             "mode": session.mode,
             "symbol": session.symbol,

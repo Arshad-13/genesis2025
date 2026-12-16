@@ -6,6 +6,9 @@ from datetime import datetime
 from collections import deque
 import queue
 
+from app.config import MAX_BUFFER_SIZE
+from app.services.buffers import SafeDataBuffer
+
 logger = logging.getLogger(__name__)
 
 
@@ -18,7 +21,8 @@ class UserSession:
         self.state = "STOPPED"  # STOPPED, PLAYING, PAUSED
         self.speed = 1
         self.cursor_ts = None
-        self.data_buffer = deque(maxlen=100)
+        # Recent processed snapshots: WebSocket history message and the per-session data endpoints (P3-8)
+        self.data_buffer = SafeDataBuffer(max_size=MAX_BUFFER_SIZE)
         self.replay_buffer = deque()
         self.created_at = datetime.now()
         self.last_activity = datetime.now()

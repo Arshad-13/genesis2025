@@ -50,9 +50,28 @@ def test_severity_casing_is_normalised():
 
 def test_escalation_works_with_uppercase_input():
     m = AlertManager()
-    m.alert_counts["SPOOFING"] = 3
-    escalated = m.escalate_severity({"type": "SPOOFING", "severity": "HIGH", "message": "s"})
+    now = datetime(2026, 1, 1, 12, 0, 0)
+    for i in range(2):
+        m.escalate_severity({"type": "SPOOFING", "severity": "HIGH", "message": "s"}, now + timedelta(seconds=i))
+    escalated = m.escalate_severity({"type": "SPOOFING", "severity": "HIGH", "message": "s"}, now + timedelta(seconds=2))
     assert escalated["severity"] == "critical"
+
+
+def test_escalation_resets_after_quiet_window():
+    """Escalation counts recent occurrences, not the session lifetime (FIX_PLAN P2-9)."""
+    m = AlertManager(escalation_window_seconds=60)
+    now = datetime(2026, 1, 1, 12, 0, 0)
+
+    def spoof(seconds):
+        return m.escalate_severity({"type": "SPOOFING", "severity": "high", "message": "s"},
+                                   now + timedelta(seconds=seconds))
+
+    assert [spoof(0)["severity"], spoof(10)["severity"], spoof(20)["severity"]] == ["high", "high", "critical"]
+    # 10 minutes later: the earlier burst has aged out, so a new spoofing alert starts at its own severity
+    assert spoof(620)["severity"] == "high"
+    assert spoof(630)["severity"] == "high"
+    assert spoof(640)["severity"] == "critical"
+    assert m.get_alert_stats()["alert_counts_by_type"]["SPOOFING"] == 6  # lifetime count still kept
 
 
 def test_normalize_severity():

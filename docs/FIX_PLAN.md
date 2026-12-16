@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 8/11 · Phase 3: 6/9 · Phase 4: 13/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 2/4 · Phase 7: 10/11
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3: 7/9 · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 2/4 · Phase 7: 10/11
 
 ---
 
@@ -107,7 +107,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
   - ✅ **Done 2026-12-15:** the dedup key is now `type|severity` (plus `side` when the alert has one, e.g. BID vs ASK spoofing); the message and numeric details are no longer part of it. Severity is always lowercase (`low|medium|high|critical`): the trade-anomaly producers were fixed and `AlertManager` normalises anything else (`normalize_severity`). The frontend already compared lowercase strings. `get_alert_history(0)` now returns `[]` instead of everything. Tests: `backend/tests/test_alert_dedup.py`.
 - [x] ~~**P2-8 Strategies received the raw snapshot, not the processed one.** `pipeline.py` passed the raw snapshot to `process_signal`, so on the C++ path the strategies saw no `ofi`, `vpin` or `spoofing_risk` (the Python engine only "worked" because it mutated its input).~~
   - ✅ **Done 2026-12-15:** the worker passes the processed snapshot (found while doing P2-3).
-- [ ] **P2-9 AlertManager escalation never resets.** `alert_counts` only grows, so after 3 `SPOOFING` (or 5 `HEAVY_IMBALANCE`) alerts in a session's lifetime, every later one is escalated. Fix: count occurrences within a time window.
+- [x] ~~**P2-9 AlertManager escalation never resets.** `alert_counts` only grows, so after 3 `SPOOFING` (or 5 `HEAVY_IMBALANCE`) alerts in a session's lifetime, every later one is escalated. Fix: count occurrences within a time window.~~
+  - ✅ **Done 2026-12-16:** `AlertManager.escalate_severity` counts occurrences within `escalation_window_seconds` (60 s);
+    `alert_counts` stays as the lifetime total for stats. Test: `test_escalation_resets_after_quiet_window`.
 - [ ] **P2-10 The C++ engine does not make the backend faster.** It computes only the cheap core; the Python-only part (KMeans, detectors, GARCH) still runs per snapshot. `POST /engine/benchmark` measured C++ (gRPC round trip) at 0.28× the Python engine's speed on Docker Desktop/Windows. Fix: measure in the Linux deployment; then either move more of the Python-only part to C++ or drop the C++ path.
 - [ ] **P2-11 VPIN is always 0 on replay.** VPIN buckets need trade prints, and the L2 dataset has none (max 0.0 over 60k
   snapshots), so `vpin` and anything built on it (`vpin_max`, VPIN alerts) do nothing in REPLAY. Either estimate volume from
@@ -137,9 +139,13 @@ predictions, replay analytics and strategy P&L are not meaningful.
   - ✅ **Done 2026-12-15:** the WebSocket refuses ids outside `[A-Za-z0-9_-]{1,128}` (1008), `generate_trades_csv` re-checks the id, and report downloads must match `^trades_[A-Za-z0-9_-]{1,160}\.csv$` (400) inside the caller's folder (404 if absent).
 - [ ] **P3-7 One live symbol for the whole process.** `market_ingestor` streams a single symbol, so one user's LIVE symbol change switches every LIVE session.
   Fix: let the ingestor stream several symbols and tag snapshots, then have `live_data_dispatcher` route by `session.symbol`.
-- [ ] **P3-8 Process-wide data endpoints show every session's data.** `/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/correlations`,
+- [x] ~~**P3-8 Process-wide data endpoints show every session's data.** `/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/correlations`,~~
   `/alerts/history` and `/alerts/stats` read the shared `data_buffer` or analytics engine, so any user sees data from other users' sessions.
   Fix: serve them per session (with the P3-2 ownership check) once the engine is per session (P2-3).
+  - ✅ **Done 2026-12-16:** the data endpoints take a required `?session_id=` and read that session's `data_buffer` (now a
+    `SafeDataBuffer`) through `app/api/deps.py::owned_snapshots` (404 for missing or foreign). `/alerts/history` and `/alerts/stats`
+    filter the audit log to the caller's sessions. The process-wide `state.data_buffer` is gone. The Microstructure Lab sends its
+    session id; its "OFI" correlation feature and scatter axis were really OBI and are relabelled. Tests: `TestSessionScopedData`.
 - [ ] **P3-9 Deleted users keep access until their token expires.** `get_current_user_id` trusts the signed JWT `sub` without a users-table lookup.
   Fix: short token lifetime plus refresh, or a cheap cached user lookup.
 
@@ -193,19 +199,24 @@ predictions, replay analytics and strategy P&L are not meaningful.
     Stale data degrades health only while a session is `PLAYING`, so a fresh or idle backend stays healthy. The error rate is
     measured over about 5 minutes instead of since startup, so one bad spell doesn't fail health forever. With `TEST_AUTH_BYPASS=true`
     the pool check is skipped. Tests: `tests/test_health.py`.
-- [ ] **P4-10 `live_data_dispatcher` puts raw live snapshots into `data_buffer`.** `pipeline.py` appends each raw LIVE snapshot to the
+- [x] ~~**P4-10 `live_data_dispatcher` puts raw live snapshots into `data_buffer`.** `pipeline.py` appends each raw LIVE snapshot to the~~
   process-wide buffer, next to the processed copies every session's worker appends, so `/features`, `/anomalies` and `/lab` mix raw and
   processed entries (and see each live tick N+1 times). Fix: drop the raw append, or keep a separate buffer for raw ticks.
-- [ ] **P4-14 `/health` reports only a mode summary.** Mode is per session now (P3-3); `/health` shows `mode` as `REPLAY`/`LIVE`/`MIXED`.
+  - ✅ **Done 2026-12-16:** with the process-wide buffer removed (P3-8), the dispatcher only feeds LIVE sessions' queues.
+- [x] ~~**P4-14 `/health` reports only a mode summary.** Mode is per session now (P3-3); `/health` shows `mode` as `REPLAY`/`LIVE`/`MIXED`.~~
   `/metrics` has the per-mode counts (`sessions_by_mode`); add them to `/health` too when it is next reworked (P4-9).
+  - ✅ **Done 2026-12-16:** `/health` returns `sessions_by_mode` next to the `mode` summary.
 - [x] ~~**P4-20 Sessions without any open WebSocket never end.** The feeders refresh `session.last_activity` themselves, so a~~
   `PLAYING` session keeps running (and holds a DB connection, P3-1) after every tab has closed, and the 30-minute cleanup in
   `app/main.py` never removes it. Since P4-1 its DeepLOB window is also kept until then. Fix: also end sessions that have had no
   socket for N minutes (`ConnectionManager` knows when the last one closed).
   - ✅ **Done 2026-12-15:** fixed by the Phase 3 work (P3-1): sessions track `ws_connections`/`detached_since`, and `session_lifecycle.cleanup_stale_sessions` ends a session that has had no socket for `SESSION_DETACHED_TTL_SECONDS` (default 1800), releasing its DeepLOB window and strategy state.
-- [ ] **P4-21 Drops are counted as errors.** `MetricsCollector.record_error` receives `queue_backpressure` (once per skipped
+- [x] ~~**P4-21 Drops are counted as errors.** `MetricsCollector.record_error` receives `queue_backpressure` (once per skipped~~
   snapshot while DB replay is throttled), `queue_full`, `live_queue_full` and WebSocket send failures. They inflate the error rate
   that `/health` uses to return 503. Fix: count drops separately from processing errors.
+  - ✅ **Done 2026-12-16:** `metrics.record_drop` counts backpressure, full queues and failed WebSocket sends
+    (`total_drops`, `drop_breakdown` in `/metrics`, `checks.dropped_total` in `/health`); only processing failures use
+    `record_error` and the error rate.
 - [x] ~~**P4-22 The WebSocket endpoint only unregisters on `WebSocketDisconnect`.** Any other exception in `app/api/websocket.py`~~
   (for example the initial `history` send failing) leaves the socket registered until a later send to it fails. Fix: call
   `manager.disconnect(websocket)` in a `finally`.

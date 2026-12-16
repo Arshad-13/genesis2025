@@ -15,7 +15,7 @@ from app.core.database import engine as db_engine
 from app.core.db_pool import get_connection_pool, get_pool_stats
 from app.services.analytics.core import AnalyticsEngine
 from app.services.engine_control import initialize_cpp_engine
-from app.state import data_buffer, engine_state_lock, manager, metrics, runtime, session_manager
+from app.state import engine_state_lock, manager, metrics, runtime, session_manager
 
 router = APIRouter(tags=["Monitoring"])
 logger = logging.getLogger(__name__)
@@ -135,12 +135,14 @@ async def health_check():
         "status": "healthy" if is_healthy else "degraded",
         "issues": issues,
         "mode": runtime.mode,
+        "sessions_by_mode": stats["sessions_by_mode"],  # per-session modes (P3-3); "mode" is only a summary
         "uptime": stats["uptime_seconds"],
         "snapshots_processed": stats["total_snapshots_processed"],
         "checks": {
             "market_db": market_db,
             "auth_db": auth_db,
             "playing_sessions": playing,
+            "dropped_total": stats["total_drops"],  # informational: drops don't count toward the error rate
             "last_snapshot_ago_seconds": stale_for,
         },
     }
@@ -154,7 +156,7 @@ def metrics_dashboard():
     stats = metrics.get_stats()
     stats["active_websocket_connections"] = manager.connection_count()   # open sockets
     stats["active_websocket_sessions"] = len(manager.active_connections)  # sessions with >= 1 socket
-    stats["buffer_size"] = len(data_buffer)
+    stats["buffer_size"] = sum(len(s.data_buffer) for s in list(session_manager.sessions.values()))  # all sessions
     stats["db_pool"] = get_pool_stats()
     return stats
 

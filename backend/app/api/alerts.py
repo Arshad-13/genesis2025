@@ -4,6 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 
 from app.api.auth import get_current_user_id
+from app.api.deps import owned_session_ids
 from app.services.session_lifecycle import get_owned_session
 from app.state import alert_audit_log, alert_system
 
@@ -12,14 +13,15 @@ router = APIRouter(tags=["Alerts"])
 
 
 @router.get("/alerts/history")
-def get_engine_alert_history(limit: int = 100, session_id: Optional[str] = None):
-    """Get the process-wide engine alert audit log (all sessions; filter with ?session_id=), newest last."""
-    return alert_audit_log.get_history(limit, session_id=session_id)
+def get_engine_alert_history(limit: int = 100, session_id: Optional[str] = None,
+                             mine: set = Depends(owned_session_ids)):
+    """Engine alerts from the caller's sessions (narrow with ?session_id=), newest last (FIX_PLAN P3-8)."""
+    return alert_audit_log.get_history(limit, session_id=session_id, session_ids=mine)
 
 @router.get("/alerts/stats")
-def get_alert_stats():
-    """Get alert statistics and counts across all sessions."""
-    return alert_audit_log.get_stats()
+def get_alert_stats(mine: set = Depends(owned_session_ids)):
+    """Alert counts over the caller's sessions."""
+    return alert_audit_log.get_stats(session_ids=mine)
 
 @router.post("/alerts/rules")
 def add_alert_rule(payload: dict, user_id: int = Depends(get_current_user_id)):

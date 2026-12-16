@@ -14,7 +14,8 @@ docstring. When you add or change a route, give it a docstring and update this t
   Check the `status` field.
 - **Sessions and ownership:** a session is created by the first WebSocket connect to `/ws/{session_id}` and belongs to
   the user who opened it. `/replay/*`, `/sessions/{session_id}`, `/strategy/*`, `POST /mode`, `/alerts/rules*` and
-  `/alerts/history/{session_id}` answer **`404`** with `{"status": "error", "message": "Session not found"}` when the
+  `/alerts/history/{session_id}`, and the data endpoints that take `?session_id=` (`/features`, `/snapshot/latest`,
+  `/anomalies*`, `/trades/*`, `/lab/correlations`; **required**, 422 without it), answer **`404`** with `{"status": "error", "message": "Session not found"}` when the
   session doesn't exist **or belongs to another user** (the two cases look the same on purpose). `GET /sessions` lists only
   the caller's sessions. Session ids must match `[A-Za-z0-9_-]{1,128}`.
 - **Per-user files:** reports and strategy profiles live in `REPORTS_DIR/users/<user_id>/`. `/reports` lists and serves only
@@ -26,9 +27,9 @@ Source: `backend/app/api/market.py`
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/features` | Return the process-wide buffer of recent processed snapshots (all sessions) |
+| GET | `/features?session_id=` | Recent processed snapshots of one of the caller's sessions, oldest first |
 | POST | `/mode` | Switch one of the caller's sessions between REPLAY and LIVE (body: `session_id`, `mode`, `symbol?`, `source?`) |
-| GET | `/snapshot/latest` | Return the most recent processed snapshot, or {} if none |
+| GET | `/snapshot/latest?session_id=` | The session's most recent processed snapshot, or {} if none yet |
 
 `POST /mode` body: `{"session_id": "...", "mode": "REPLAY" | "LIVE", "symbol": "ETHUSDT"?, "source": "BINANCE"?}`.
 `400` without `session_id`, for another mode or for a symbol outside `[A-Z0-9]{2,20}`; `404` for a missing or foreign session.
@@ -95,7 +96,8 @@ Source: `backend/app/api/reports.py`
 
 ## Anomalies
 
-Source: `backend/app/api/anomalies.py`
+Source: `backend/app/api/anomalies.py`. Every route takes a required `?session_id=` (one of the caller's sessions) and reads
+that session's recent processed snapshots.
 
 | Method | Path | Description |
 |---|---|---|
@@ -115,16 +117,16 @@ Source: `backend/app/api/alerts.py`
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/alerts/history` | Get the process-wide engine alert audit log (all sessions; filter with ?session_id=), newest last |
+| GET | `/alerts/history` | Engine alerts from the caller's sessions (narrow with `?session_id=`), newest last |
 | GET | `/alerts/history/{session_id}` | Return a session's triggered custom-alert history |
 | POST | `/alerts/rules` | Create a custom threshold rule on one of the caller's sessions (body: session_id, metric_name, operator, threshold_value) |
 | DELETE | `/alerts/rules/{session_id}` | Delete all custom alert rules for a session |
 | GET | `/alerts/rules/{session_id}` | List a session's custom alert rules |
-| GET | `/alerts/stats` | Get alert statistics and counts across all sessions |
+| GET | `/alerts/stats` | Alert counts over the caller's sessions |
 
 ## Trades
 
-Source: `backend/app/api/trades.py`
+Source: `backend/app/api/trades.py`. Every route takes a required `?session_id=` (one of the caller's sessions).
 
 | Method | Path | Description |
 |---|---|---|
@@ -139,7 +141,7 @@ Source: `backend/app/api/lab.py`
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/lab/correlations` | Return the correlation matrix of microstructure indicators over the last 100 snapshots |
+| GET | `/lab/correlations?session_id=` | Correlation matrix of indicators over the session's last 100 snapshots |
 
 ## Monitoring
 
@@ -153,7 +155,7 @@ Source: `backend/app/api/monitoring.py`
 | POST | `/engine/benchmark` | Run comprehensive benchmark comparing both engines (on throwaway engine state) |
 | GET | `/engine/status` | Get current analytics engine status and configuration |
 | POST | `/engine/switch/{target_engine}` | Manually switch between C++ and Python engines |
-| GET | `/health` | Health check for load balancers and monitoring: 200 when healthy, 503 when degraded *(public)* |
+| GET | `/health` | Health check for load balancers and monitoring: 200 when healthy, 503 when degraded *(public)*. Body: `status`, `issues`, `mode` (summary), `sessions_by_mode`, `uptime`, `snapshots_processed`, `checks` (DBs, playing sessions, data age, `dropped_total`) |
 | GET | `/metrics` | Prometheus-compatible metrics endpoint |
 | GET | `/metrics/dashboard` | Return metrics plus WebSocket count, buffer size and DB-pool stats as JSON for the UI |
 

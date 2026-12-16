@@ -45,10 +45,10 @@ Full docs: `docs/README.md` (architecture, guides, API, configuration, data mode
 5. **Endpoints go in `app/api/<area>.py`** as `@router.*` with a docstring. Put logic in `app/services/`, and update `docs/reference/api.md`.
 6. **Auth on all HTTP endpoints** except `PUBLIC_PATHS` (`/auth/login`, `/auth/register`, `/health`, `/docs`, `/openapi.json`, `/redoc`). The WebSocket authenticates its own handshake (cookie or Bearer token) and closes with 1008 on refusal. Routes that take a session id must look it up with `get_owned_session` (404 for missing *or* foreign sessions).
 7. **CORS is unified.** A single `cors_auth_middleware` handles CORS and auth. Don't add Starlette `CORSMiddleware`.
-8. **`SafeDataBuffer`** (`app/services/buffers.py`) for any buffer shared between tasks. Never use a raw list.
+8. **`SafeDataBuffer`** (`app/services/buffers.py`) for any buffer shared between tasks or threads (e.g. `session.data_buffer`, read by API threads). Never use a raw list.
 9. **Docker service names** (`timescaledb`, `cpp-analytics`, `market-ingestor`) inside containers, never `localhost`.
 10. **Docker builds use the repo root as context.** `COPY` paths are root-relative, and the root `.dockerignore` is the only one.
-11. **Run tests after changes:** `cd backend && python -m pytest` (≈226 pass, 5 skip; `tests/requires_services` and the live C++ parity tests (`CPP_PARITY_ADDR=host:port`) are skipped by default). Frontend: `npm run lint` must report 0 errors.
+11. **Run tests after changes:** `cd backend && python -m pytest` (≈235 pass, 5 skip; `tests/requires_services` and the live C++ parity tests (`CPP_PARITY_ADDR=host:port`) are skipped by default). Frontend: `npm run lint` must report 0 errors.
 12. **Keep the docs true.** Update the matching `docs/` page in the same change. Add new bugs to `docs/FIX_PLAN.md`, and cross items out (`- [x] ~~…~~ — done <date>`) when fixed.
 
 ## Domain gotchas

@@ -5,13 +5,14 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 from app.api.auth import get_current_user_id
+from app.api.deps import owned_snapshots
 from app.services.session_lifecycle import (
     MODES,
     SYMBOL_RE,
     get_owned_session,
     set_session_mode,
 )
-from app.state import data_buffer, runtime
+from app.state import runtime
 
 router = APIRouter(tags=["Market"])
 logger = logging.getLogger(__name__)
@@ -56,11 +57,11 @@ async def set_mode(payload: dict, user_id: int = Depends(get_current_user_id)):
     }
 
 @router.get("/features")
-def get_features():
-    """Return the process-wide buffer of recent processed snapshots (all sessions)."""
-    return data_buffer.get_all()
+def get_features(snapshots: list = Depends(owned_snapshots)):
+    """Recent processed snapshots of one of the caller's sessions (?session_id=), oldest first."""
+    return snapshots
 
 @router.get("/snapshot/latest")
-def get_latest_snapshot():
-    """Return the most recent processed snapshot, or {} if none."""
-    return data_buffer.get_latest() or {}
+def get_latest_snapshot(snapshots: list = Depends(owned_snapshots)):
+    """The session's most recent processed snapshot (?session_id=), or {} if none yet."""
+    return snapshots[-1] if snapshots else {}

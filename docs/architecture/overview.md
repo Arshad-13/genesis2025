@@ -82,10 +82,10 @@ Every snapshot, whatever its source, follows the same path:
 - **Limits:** a user holds at most `MAX_SESSIONS_PER_USER` sessions. Opening another ends their least recently active
   sessions that have no WebSocket; if all have one, the new socket is refused. Sessions with no WebSocket for
   `SESSION_DETACHED_TTL_SECONDS` are ended by the cleanup task, which also frees their model, strategy and analytics state.
-- **Shared by every session** (`app/state.py`): the live ingestor symbol, the C++ gRPC client, the recent-snapshot buffer behind
-  `/features` and `/anomalies`, the engine alert audit log behind `/alerts/history`, the analytics thread pool and the metrics.
-- The process-wide endpoints (`/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/*`, `/alerts/history`,
-  `/alerts/stats`) still show data from every session (FIX_PLAN P3-8).
+- **Shared by every session** (`app/state.py`): the live ingestor symbol, the C++ gRPC client, the engine alert audit log
+  behind `/alerts/history` (each user sees only entries from their own sessions), the analytics thread pool and the metrics.
+- The data endpoints (`/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/correlations`) take
+  `?session_id=` and serve only the caller's session (FIX_PLAN P3-8).
 
 ## Authentication
 

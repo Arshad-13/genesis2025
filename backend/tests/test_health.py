@@ -1,6 +1,7 @@
 """/health: database checks, 503 when degraded, idle backend stays healthy (FIX_PLAN P4-9)."""
 import asyncio
 import time
+from collections import defaultdict
 
 import pytest
 from fastapi.testclient import TestClient
@@ -155,3 +156,29 @@ def test_error_rate_uses_recent_window(monkeypatch):
     monitoring._recent_error_rate({"total_errors": 510, "total_snapshots_processed": 2500})
     assert monitoring._recent_error_rate({"total_errors": 520, "total_snapshots_processed": 3000}) == (20, 1000)
     assert len(monitoring._error_samples) <= 3   # old samples are pruned
+
+
+def test_drops_do_not_count_as_errors(client, monkeypatch):
+    """Backpressure and full-queue drops are load shedding, not failures (FIX_PLAN P4-21)."""
+    monkeypatch.setattr(metrics, "total_drops", 0)
+    monkeypatch.setattr(metrics, "drop_counts", defaultdict(int))
+    monkeypatch.setattr(metrics, "error_counts", defaultdict(int))
+    monkeypatch.setattr(metrics, "total_snapshots_processed", 1000)
+    for _ in range(500):
+        metrics.record_drop("queue_backpressure")
+    stats = metrics.get_stats()
+    assert stats["total_errors"] == 0 and stats["total_drops"] == 500
+    assert stats["drop_breakdown"] == {"queue_backpressure": 500}
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json()["checks"]["dropped_total"] == 500
+
+
+def test_health_reports_sessions_by_mode(client):
+    """Mode is per session (P3-3); /health shows the per-mode counts next to the summary (FIX_PLAN P4-14)."""
+    session_manager.sessions["h-replay-1"] = FakeSession("PLAYING", mode="REPLAY")
+    session_manager.sessions["h-replay-2"] = FakeSession("PAUSED", mode="REPLAY")
+    session_manager.sessions["h-live"] = FakeSession("PAUSED", mode="LIVE")
+    data = client.get("/health").json()
+    assert data["sessions_by_mode"] == {"REPLAY": 2, "LIVE": 1}
+    assert data["mode"] == "MIXED"

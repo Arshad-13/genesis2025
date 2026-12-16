@@ -1,4 +1,4 @@
-"""Thread-safe rolling buffer used for the process-wide latest-snapshots view."""
+"""Thread-safe rolling buffer: each session's recent processed snapshots (written by the event loop, read by API threads)."""
 import threading
 from collections import deque
 
@@ -28,6 +28,10 @@ class SafeDataBuffer:
             if buf_len == 0:
                 return []
             return list(self._buffer)[-min(n, buf_len):]
+
+    def clear(self):
+        with self._lock:
+            self._buffer.clear()
 
     def __len__(self) -> int:
         with self._lock:

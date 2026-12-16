@@ -16,6 +16,10 @@ class MetricsCollector:
         self.total_errors = 0
         self.total_websocket_messages_sent = 0
         self.error_counts = defaultdict(int)
+        # Deliberate drops (backpressure, full queues, sends to closed sockets) are not processing
+        # errors: they're counted separately so they don't push /health's error rate up (FIX_PLAN P4-21).
+        self.total_drops = 0
+        self.drop_counts = defaultdict(int)
         self.latency_samples = deque(maxlen=1000)  # Rolling window
         self.processing_times = deque(maxlen=1000)
         self.last_snapshot_time = None
@@ -38,8 +42,14 @@ class MetricsCollector:
 
     
     def record_error(self, error_type: str):
+        """A processing failure. Feeds the error rate that makes /health return 503."""
         self.total_errors += 1
         self.error_counts[error_type] += 1
+
+    def record_drop(self, reason: str):
+        """A snapshot or message skipped on purpose (load shedding, a closed client). Not an error."""
+        self.total_drops += 1
+        self.drop_counts[reason] += 1
         
     def record_websocket_send(self):
         self.total_websocket_messages_sent += 1
@@ -66,6 +76,8 @@ class MetricsCollector:
             "p99_latency_ms": round(p99_latency, 2),
             "avg_processing_time_ms": round(avg_processing, 2),
             "error_breakdown": dict(self.error_counts),
+            "total_drops": self.total_drops,
+            "drop_breakdown": dict(self.drop_counts),
             "last_snapshot_ago_seconds": round(time.time() - self.last_snapshot_time, 1) if self.last_snapshot_time else None,
             "mode": self._runtime.mode if self._runtime else None,
             "sessions_by_mode": self._runtime.mode_counts() if self._runtime else {},

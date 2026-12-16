@@ -13,12 +13,16 @@ class FakeMetrics:
     def __init__(self):
         self.sends = 0
         self.errors = []
+        self.drops = []
 
     def record_websocket_send(self):
         self.sends += 1
 
     def record_error(self, kind):
         self.errors.append(kind)
+
+    def record_drop(self, kind):
+        self.drops.append(kind)
 
 
 class FakeSocket:
@@ -108,7 +112,8 @@ def test_failed_socket_is_dropped_others_still_served():
     assert run(scenario()) is True
     assert good.sent == [{"n": 1}]
     assert mgr.active_connections == {"s1": {good}}
-    assert metrics.errors == ["websocket_send_failed"]
+    # A dead client is a drop, not a processing error (FIX_PLAN P4-21)
+    assert metrics.drops == ["websocket_send_failed"] and metrics.errors == []
 
 
 def test_broadcast_reaches_all_sockets():

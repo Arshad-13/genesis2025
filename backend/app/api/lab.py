@@ -1,17 +1,17 @@
 """Microstructure Lab: rolling correlation matrix of indicators."""
 import pandas as pd
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from app.state import data_buffer
+from app.api.deps import owned_snapshots
 
 router = APIRouter(tags=["Lab"])
 
 
 
 @router.get("/lab/correlations")
-def get_lab_correlations():
-    """Return the correlation matrix of microstructure indicators over the last 100 snapshots."""
-    snaps = data_buffer.get_last(100)
+def get_lab_correlations(snapshots: list = Depends(owned_snapshots)):
+    """Correlation matrix of microstructure indicators over the session's last 100 snapshots (?session_id=)."""
+    snaps = snapshots[-100:]
     if not snaps:
         return {"correlations": [], "features": []}
         
@@ -27,7 +27,7 @@ def get_lab_correlations():
             "Mid Price": s.get("mid_price", 0),
             "Spread": spread,
             "VPIN": s.get("vpin", 0),
-            "OFI": s.get("obi", 0),
+            "OBI": s.get("obi", 0),  # was labelled "OFI" but always read obi
             "Spoof Risk": s.get("spoofing_risk", 0),
             "Volatility": s.get("volatility_10s", 0),
             "GARCH Vol": s.get("garch_volatility", 0),

@@ -65,7 +65,7 @@ class TestAuthMiddleware:
 
         token = create_access_token({"sub": "1"})
         response = real_client.get(
-            "/features",
+            "/alerts/stats",
             headers={"Authorization": f"Bearer {token}"}
         )
         assert response.status_code == 200
@@ -79,7 +79,7 @@ class TestAuthMiddleware:
 
         token = create_access_token({"sub": "1"})
         response = real_client.get(
-            "/features",
+            "/alerts/stats",
             cookies={"access_token": token}
         )
         assert response.status_code == 200
@@ -110,10 +110,11 @@ class TestAuthMiddleware:
 
         token = create_access_token({"sub": "not_a_number"})
         response = real_client.get(
-            "/features",
+            "/alerts/stats",
             cookies={"access_token": token}
         )
-        assert response.status_code == 200
+        # The middleware accepts the signature; routes that need the user id reject the non-integer sub
+        assert response.status_code == 401
 
 
 class TestAnomalyWhitelist:
@@ -253,3 +254,10 @@ class TestSafeDataBuffer:
 
         assert len(errors) == 0, f"Concurrent writes produced errors: {errors}"
         assert len(buf) <= 1000
+
+    def test_clear(self):
+        from app.services.buffers import SafeDataBuffer
+        buf = SafeDataBuffer(max_size=3)
+        buf.append({"a": 1})
+        buf.clear()
+        assert len(buf) == 0 and buf.get_all() == []

@@ -334,8 +334,8 @@ class AlertAuditLog:
     """Process-wide, thread-safe audit log of engine alerts from every session.
 
     Each session has its own AnalyticsEngine and AlertManager (dedup and escalation are
-    per session); they all append here, so ``/alerts/history`` and ``/alerts/stats`` keep a
-    process-wide view. Entries carry ``session_id``.
+    per session); they all append here. Entries carry ``session_id``; ``/alerts/history`` and
+    ``/alerts/stats`` pass the caller's session ids so users only see their own (FIX_PLAN P3-8).
     """
     def __init__(self, maxlen=1000):
         self._lock = threading.Lock()
@@ -349,24 +349,38 @@ class AlertAuditLog:
             self._counts[entry.get("type", "UNKNOWN")] += 1
             self._total += 1
 
-    def get_history(self, limit=100, session_id=None):
-        """Newest last. ``limit <= 0`` returns []. ``session_id`` filters to one session."""
+    def get_history(self, limit=100, session_id=None, session_ids=None):
+        """Newest last. ``limit <= 0`` returns []. ``session_id`` / ``session_ids`` filter by session."""
         if limit <= 0:
             return []
         with self._lock:
             entries = list(self._entries)
         if session_id is not None:
             entries = [e for e in entries if e.get("session_id") == session_id]
+        if session_ids is not None:
+            entries = [e for e in entries if e.get("session_id") in session_ids]
         return entries[-limit:]
 
-    def get_stats(self):
+    def get_stats(self, session_ids=None):
+        """Process-wide counts, or (with ``session_ids``) counts over the retained entries of those sessions."""
         with self._lock:
-            return {
-                "total_alerts_logged": len(self._entries),
-                "total_alerts_since_start": self._total,
-                "alert_counts_by_type": dict(self._counts),
-                "sessions": len({e.get("session_id") for e in self._entries}),
-            }
+            if session_ids is None:
+                return {
+                    "total_alerts_logged": len(self._entries),
+                    "total_alerts_since_start": self._total,
+                    "alert_counts_by_type": dict(self._counts),
+                    "sessions": len({e.get("session_id") for e in self._entries}),
+                }
+            entries = [e for e in self._entries if e.get("session_id") in session_ids]
+        counts = defaultdict(int)
+        for e in entries:
+            counts[e.get("type", "UNKNOWN")] += 1
+        return {
+            "total_alerts_logged": len(entries),
+            "total_alerts_since_start": len(entries),  # per-session lifetime totals aren't kept
+            "alert_counts_by_type": dict(counts),
+            "sessions": len({e.get("session_id") for e in entries}),
+        }
 
 
 class AlertManager:
@@ -376,15 +390,18 @@ class AlertManager:
     detail, which change on every tick and used to make the key unique (FIX_PLAN P2-7).
     """
     def __init__(self, dedup_window_seconds=5, audit_log: Optional["AlertAuditLog"] = None,
-                 session_id: Optional[str] = None):
+                 session_id: Optional[str] = None, escalation_window_seconds=60):
         self.audit_log = audit_log      # shared process-wide log (optional)
         self.session_id = session_id
         self.dedup_window = dedup_window_seconds
         self.recent_alerts = {}  # dedup key -> last_seen_timestamp
         self.alert_history = deque(maxlen=1000)  # Audit log
-        self.alert_counts = defaultdict(int)  # Counter per alert type
+        self.alert_counts = defaultdict(int)  # lifetime count per alert type (stats only)
+        # Escalation counts occurrences within a sliding window, not over the session's lifetime (FIX_PLAN P2-9)
+        self.escalation_window = escalation_window_seconds
+        self._recent_occurrences = defaultdict(deque)  # alert type -> times of non-suppressed alerts
         self.escalation_thresholds = {
-            "SPOOFING": 3,  # Escalate to critical after 3 occurrences
+            "SPOOFING": 3,  # Escalate after 3 occurrences within the window
             "DEPTH_SHOCK": 2,
             "HEAVY_IMBALANCE": 5
         }
@@ -413,18 +430,24 @@ class AlertManager:
         self.recent_alerts[alert_hash] = current_time
         return False
     
-    def escalate_severity(self, alert):
-        """Escalate alert severity based on frequency."""
+    def escalate_severity(self, alert, current_time: Optional[datetime] = None):
+        """Escalate severity when an alert type recurs ``threshold`` times within ``escalation_window`` seconds."""
         alert_type = alert['type']
         alert['severity'] = normalize_severity(alert.get('severity'))
         self.alert_counts[alert_type] += 1
-        
+        now = current_time or datetime.now()
+        recent = self._recent_occurrences[alert_type]
+        recent.append(now)
+        while recent and (now - recent[0]).total_seconds() > self.escalation_window:
+            recent.popleft()
+
         if alert_type in self.escalation_thresholds:
             threshold = self.escalation_thresholds[alert_type]
-            if self.alert_counts[alert_type] >= threshold:
+            if len(recent) >= threshold:
                 if alert['severity'] == 'high':
                     alert['severity'] = 'critical'
-                    alert['message'] += f" [ESCALATED: {self.alert_counts[alert_type]} occurrences]"
+                    alert['message'] += (f" [ESCALATED: {len(recent)} occurrences in "
+                                         f"{self.escalation_window:g}s]")
                 elif alert['severity'] == 'medium':
                     alert['severity'] = 'high'
         
@@ -1408,7 +1431,7 @@ class AnalyticsEngine:
             # Check deduplication
             if not self.alert_manager.should_suppress(alert, current_time):
                 # Escalate if needed
-                alert = self.alert_manager.escalate_severity(alert)
+                alert = self.alert_manager.escalate_severity(alert, current_time)
                 # Log to audit trail
                 self.alert_manager.log_alert(alert, snapshot.get('timestamp', current_time.isoformat()))
                 filtered_anomalies.append(alert)

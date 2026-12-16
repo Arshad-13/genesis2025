@@ -47,7 +47,7 @@ backend/
 │       ├── alerts.py          Custom threshold rules (lazy DB load, cooldown, one writer thread)
 │       ├── reports.py         Writes trade CSVs to REPORTS_DIR, optional S3 upload
 │       ├── metrics.py         MetricsCollector, AdaptiveProcessor
-│       └── buffers.py         SafeDataBuffer (thread-safe deque)
+│       └── buffers.py         SafeDataBuffer (thread-safe deque; each session's recent snapshots)
 ├── scripts/                 Not part of the app: dataset prep/loading, status checks
 ├── tests/                   pytest; tests/requires_services/ needs live infrastructure
 ├── Dockerfile               Built from the repo root (see docker-compose.yml)
@@ -103,9 +103,15 @@ After `max_failures` (5) consecutive C++ errors in a session, the processor sets
 process; until then each failed snapshot falls back to Python (`engine: python_fallback`). `POST /engine/switch/{cpp|python}` switches
 explicitly.
 
-**Process-wide views** (read from shared state, not from an engine): `/alerts/history` and `/alerts/stats` read `state.alert_audit_log`,
-which every session's `AlertManager` appends to (entries carry `session_id`; `?session_id=` filters). `/anomalies/*`, `/trades/*`,
-`/features` and `/lab/correlations` read `state.data_buffer`, the last `MAX_BUFFER_SIZE` processed snapshots of all sessions.
+**Per-session views (FIX_PLAN P3-8):** `/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*` and `/lab/correlations`
+take `?session_id=` and read that session's `data_buffer`, its last `MAX_BUFFER_SIZE` processed snapshots, through
+`app/api/deps.py::owned_snapshots`. A missing or foreign session gets 404; a missing parameter gets 422. `/alerts/history` and
+`/alerts/stats` read `state.alert_audit_log`, which every session's `AlertManager` appends to, filtered to the caller's
+current sessions. There's no process-wide snapshot buffer any more: the LIVE dispatcher only feeds the LIVE sessions' queues (P4-10).
+
+**Metrics:** `metrics.record_error` counts processing failures, which feed `/health`'s error rate. Deliberate drops (replay
+backpressure, full queues, sends to closed sockets) go to `metrics.record_drop` and show as `total_drops` / `drop_breakdown`
+in `/metrics` (P4-21).
 `/benchmark/latency` reads the latency metrics. `/engine/benchmark` runs on a throwaway engine and C++ key, so it never touches a
 session's state. Dedup and severity escalation are per session.
 

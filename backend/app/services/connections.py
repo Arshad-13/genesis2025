@@ -71,7 +71,7 @@ class ConnectionManager:
                 self.metrics.record_websocket_send()
                 delivered = True
             except Exception as e:
-                self.metrics.record_error("websocket_send_failed")
+                self.metrics.record_drop("websocket_send_failed")
                 logger.warning(f"Send failed to session {session_id}: {e}")
                 self.disconnect(websocket)
         return delivered
@@ -83,6 +83,6 @@ class ConnectionManager:
                 await websocket.send_json(message)
                 self.metrics.record_websocket_send()
             except Exception as e:
-                self.metrics.record_error("websocket_broadcast_failed")
+                self.metrics.record_drop("websocket_broadcast_failed")
                 logger.warning(f"Broadcast failed to session {session_id}: {e}")
                 self.disconnect(websocket)

@@ -18,12 +18,17 @@ export default function MicrostructureLab() {
   const [scatterPoints, setScatterPoints] = useState([]);
 
   const wsRef = useRef(null);
+  const scatterScale = {
+    x: Math.max(1e-9, ...scatterPoints.map(p => Math.abs(p.x))),
+    y: Math.max(1e-9, ...scatterPoints.map(p => Math.abs(p.y))),
+  };
 
-  // Poll correlations
+  // Poll correlations for this page's session (the endpoint is per session, FIX_PLAN P3-8)
   useEffect(() => {
+    if (!sessionId) return undefined;
     const fetchCorrelations = () => {
-      fetch(`${BACKEND_HTTP}/lab/correlations`, { credentials: 'include' })
-        .then(r => r.json())
+      fetch(`${BACKEND_HTTP}/lab/correlations?session_id=${encodeURIComponent(sessionId)}`, { credentials: 'include' })
+        .then(r => (r.ok ? r.json() : {}))
         .then(data => {
           if (data.correlations) {
             setCorrelations(data.correlations);
@@ -37,7 +42,7 @@ export default function MicrostructureLab() {
     const interval = setInterval(fetchCorrelations, 5000); // 5s refresh
 
     return () => clearInterval(interval);
-  }, []);
+  }, [sessionId]);
 
   // Connect WebSocket for saliency and real-time scatter plot
   useEffect(() => {
@@ -56,10 +61,10 @@ export default function MicrostructureLab() {
             if (msg.prediction && msg.prediction.top_features) {
               setTopFeatures(msg.prediction.top_features);
             }
-            const ofi = msg.obi || 0;
+            const obi = msg.obi || 0;
             const returnVal = msg.divergence || 0;
-            if (ofi !== 0 && returnVal !== 0) {
-              setScatterPoints(prev => [...prev, { x: ofi, y: returnVal }].slice(-50));
+            if (obi !== 0 && returnVal !== 0) {
+              setScatterPoints(prev => [...prev, { x: obi, y: returnVal }].slice(-50));
             }
           }
         } catch (err) {
@@ -139,10 +144,10 @@ export default function MicrostructureLab() {
             </div>
           </div>
 
-          {/* Real-time scatter plot OFI vs Microprice Divergence */}
+          {/* Real-time scatter plot: order book imbalance vs microprice divergence */}
           <div style={{ background: GLASS_BG, border: BORDER, padding: "16px", borderRadius: "4px", display: "flex", flexDirection: "column", gap: "10px" }}>
             <h3 style={{ fontFamily: ORBITRON, fontSize: "12px", color: ACCENT, margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
-              <TrendingUp size={14} /> SIGNAL RELATION: OFI VS MICROPRICE DIVERGENCE
+              <TrendingUp size={14} /> SIGNAL RELATION: OBI VS MICROPRICE DIVERGENCE
             </h3>
             
             {/* SVG scatter plot */}
@@ -154,9 +159,9 @@ export default function MicrostructureLab() {
                 
                 {/* Plot points */}
                 {scatterPoints.map((pt, idx) => {
-                  // Normalize coordinate limits
-                  const cx = 50 + (pt.x / 500) * 50;  // OFI range ~ -500 to 500
-                  const cy = 50 - (pt.y / 2) * 50;    // Return range ~ -2 to 2
+                  // Axes scale to the points on screen (OBI is -1..1; divergence is in price units)
+                  const cx = 50 + (pt.x / scatterScale.x) * 45;
+                  const cy = 50 - (pt.y / scatterScale.y) * 45;
                   return (
                     <circle
                       key={idx}
@@ -169,7 +174,7 @@ export default function MicrostructureLab() {
                   );
                 })}
               </svg>
-              <div style={{ position: "absolute", bottom: "4px", fontSize: "10px", color: "#64748b" }}>Order Flow Imbalance (OFI)</div>
+              <div style={{ position: "absolute", bottom: "4px", fontSize: "10px", color: "#64748b" }}>Order Book Imbalance (OBI)</div>
               <div style={{ position: "absolute", left: "4px", transform: "rotate(-90deg)", transformOrigin: "left bottom", fontSize: "10px", color: "#64748b", bottom: "40px" }}>Microprice Div</div>
             </div>
           </div>

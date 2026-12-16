@@ -1,18 +1,18 @@
-"""Trade-level analytics (classification, spreads, VPIN, trade anomalies)."""
+"""Trade-level analytics (classification, spreads, VPIN, trade anomalies) for one of the caller's sessions (FIX_PLAN P3-8)."""
 import numpy as np
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from app.state import data_buffer
+from app.api.deps import owned_snapshots
 
 router = APIRouter(tags=["Trades"])
 
 
 
 @router.get("/trades/classification")
-def get_trade_classification():
+def get_trade_classification(snapshots: list = Depends(owned_snapshots)):
     """Get recent trade classifications (buy/sell side)."""
     trades = []
-    for snap in data_buffer.get_last(100):  # Last 100 snapshots
+    for snap in snapshots[-100:]:  # Last 100 snapshots
         if snap.get("trade_classified"):
             trades.append({
                 "timestamp": snap.get("timestamp"),
@@ -25,10 +25,10 @@ def get_trade_classification():
     return {"trades": trades, "count": len(trades)}
 
 @router.get("/trades/spreads")
-def get_trade_spreads():
+def get_trade_spreads(snapshots: list = Depends(owned_snapshots)):
     """Get effective and realized spreads over time."""
     spreads = []
-    for snap in data_buffer.get_last(100):
+    for snap in snapshots[-100:]:
         if snap.get("trade_classified"):
             spreads.append({
                 "timestamp": snap.get("timestamp"),
@@ -70,10 +70,10 @@ def get_trade_spreads():
     }
 
 @router.get("/trades/vpin")
-def get_vpin():
+def get_vpin(snapshots: list = Depends(owned_snapshots)):
     """Get V-PIN (Volume-Synchronized Probability of Informed Trading) history."""
     vpin_data = []
-    for snap in data_buffer.get_last(100):
+    for snap in snapshots[-100:]:
         if "vpin" in snap and snap["vpin"] > 0:
             vpin_data.append({
                 "timestamp": snap.get("timestamp"),
@@ -107,10 +107,10 @@ def get_vpin():
     }
 
 @router.get("/trades/anomalies")
-def get_trade_anomalies():
+def get_trade_anomalies(snapshots: list = Depends(owned_snapshots)):
     """Get trade-level anomalies (unusual sizes, rapid trading, etc.)."""
     trade_anomalies = []
-    for snap in data_buffer.get_last(100):
+    for snap in snapshots[-100:]:
         if "anomalies" in snap:
             for a in snap["anomalies"]:
                 if a.get("type") in ["UNUSUAL_TRADE_SIZE", "RAPID_TRADING"]:

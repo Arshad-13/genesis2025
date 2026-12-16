@@ -16,7 +16,6 @@ from concurrent.futures import ThreadPoolExecutor
 from app import config
 from app.services.alerts import AlertSystem
 from app.services.analytics.core import AlertAuditLog
-from app.services.buffers import SafeDataBuffer
 from app.services.connections import ConnectionManager
 from app.services.inference import ModelInference
 from app.services.metrics import AdaptiveProcessor, MetricsCollector
@@ -69,7 +68,6 @@ inference_lock = threading.Lock()  # one DeepLOB forward/backward at a time (sha
 strategy_manager = SessionStrategyManager()
 
 # Process-wide data path
-data_buffer = SafeDataBuffer(max_size=config.MAX_BUFFER_SIZE)            # latest snapshots (all sessions)
 raw_snapshot_queue = queue.Queue(maxsize=config.RAW_QUEUE_SIZE)           # LIVE ingest -> dispatcher
 
 # Monitoring and WebSocket fan-out

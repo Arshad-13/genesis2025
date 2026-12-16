@@ -531,3 +531,93 @@ class TestReports:
             assert (reports_dir / "users" / "121" / r["report"]["filename"]).is_file()
         finally:
             ctx.__exit__(None, None, None)
+
+
+# --------------------------------------------------
+# P3-8 / P4-10: data endpoints serve only the caller's session
+# --------------------------------------------------
+SESSION_DATA_ENDPOINTS = [
+    "/features", "/snapshot/latest", "/anomalies", "/anomalies/summary",
+    "/anomalies/liquidity-gaps", "/anomalies/spoofing", "/anomalies/quote-stuffing", "/anomalies/layering",
+    "/anomalies/momentum-ignition", "/anomalies/wash-trading", "/anomalies/iceberg-orders",
+    "/trades/classification", "/trades/spreads", "/trades/vpin", "/trades/anomalies", "/lab/correlations",
+]
+
+
+def _processed(i, anomaly_message):
+    return {
+        "timestamp": f"2023-01-19T12:00:{i:02d}", "mid_price": 20000.0 + i, "obi": 0.1 * i, "vpin": 0.0,
+        "spoofing_risk": 0.1, "bids": [[20000.0 + i - 0.05, 1.0]], "asks": [[20000.0 + i + 0.05, 1.0]],
+        "anomalies": [{"type": "SPOOFING", "severity": "high", "message": anomaly_message, "side": "BID"}],
+    }
+
+
+class TestSessionScopedData:
+
+    def test_endpoints_require_session_id(self, client):
+        for url in SESSION_DATA_ENDPOINTS:
+            r = client.get(url, headers=_bearer(101))
+            assert r.status_code == 422, f"{url} without session_id -> {r.status_code}"
+
+    def test_only_the_owner_reads_a_sessions_data(self, client):
+        sid = _sid()
+        ctx, _ = _open(client, sid, user_id=101)
+        try:
+            session = session_manager.sessions[sid]
+            for i in range(3):
+                session.data_buffer.append(_processed(i, "owner-only anomaly"))
+            for url in SESSION_DATA_ENDPOINTS:
+                r = client.get(f"{url}?session_id={sid}", headers=_bearer(202))
+                assert r.status_code == 404, f"foreign {url} -> {r.status_code}"
+                assert "owner-only" not in r.text
+                assert client.get(f"{url}?session_id={sid}", headers=_bearer(101)).status_code == 200, url
+
+            anomalies = client.get(f"/anomalies?session_id={sid}", headers=_bearer(101)).json()
+            assert [a["message"] for a in anomalies] == ["owner-only anomaly"] * 3
+            latest = client.get(f"/snapshot/latest?session_id={sid}", headers=_bearer(101)).json()
+            assert latest["timestamp"] == "2023-01-19T12:00:02"
+            lab = client.get(f"/lab/correlations?session_id={sid}", headers=_bearer(101)).json()
+            assert "OBI" in lab["features"] and "OFI" not in lab["features"]
+        finally:
+            ctx.__exit__(None, None, None)
+
+    def test_sessions_do_not_see_each_others_snapshots(self, client):
+        sid_a, sid_b = _sid(), _sid()
+        ctx_a, _ = _open(client, sid_a, user_id=101)
+        ctx_b, _ = _open(client, sid_b, user_id=101)
+        try:
+            session_manager.sessions[sid_a].data_buffer.append(_processed(1, "from A"))
+            features_b = client.get(f"/features?session_id={sid_b}", headers=_bearer(101)).json()
+            assert all("from A" not in str(s) for s in features_b)
+        finally:
+            ctx_a.__exit__(None, None, None)
+            ctx_b.__exit__(None, None, None)
+
+    def test_alert_audit_views_are_per_user(self, client):
+        from app.state import alert_audit_log
+        sid_mine, sid_theirs = _sid(), _sid()
+        ctx_m, _ = _open(client, sid_mine, user_id=101)
+        ctx_t, _ = _open(client, sid_theirs, user_id=202)
+        try:
+            alert_audit_log.append({"timestamp": "t1", "type": "SPOOFING", "severity": "high",
+                                    "message": "mine", "session_id": sid_mine})
+            alert_audit_log.append({"timestamp": "t2", "type": "LAYERING", "severity": "high",
+                                    "message": "theirs", "session_id": sid_theirs})
+            history = client.get("/alerts/history?limit=1000", headers=_bearer(101)).json()
+            assert {e["message"] for e in history if e["session_id"] in (sid_mine, sid_theirs)} == {"mine"}
+            assert all(e["session_id"] == sid_mine for e in history)
+            # Asking for another user's session by id returns nothing
+            assert client.get(f"/alerts/history?session_id={sid_theirs}", headers=_bearer(101)).json() == []
+            stats = client.get("/alerts/stats", headers=_bearer(101)).json()
+            assert stats["alert_counts_by_type"].get("LAYERING", 0) == 0
+            assert stats["alert_counts_by_type"]["SPOOFING"] >= 1
+        finally:
+            ctx_m.__exit__(None, None, None)
+            ctx_t.__exit__(None, None, None)
+
+
+def test_live_dispatcher_does_not_write_a_process_wide_buffer():
+    """P4-10: raw LIVE ticks used to be appended to a shared buffer next to processed snapshots."""
+    import app.state as state
+    assert not hasattr(state, "data_buffer")
+    assert "data_buffer" not in pipeline.__dict__
