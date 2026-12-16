@@ -55,6 +55,8 @@ BACKPRESSURE_THRESHOLD = int(os.getenv("BACKPRESSURE_THRESHOLD", "1500"))  # 75%
 MAX_SESSIONS_PER_USER = int(os.getenv("MAX_SESSIONS_PER_USER", "5"))
 # A session with no open WebSocket for this long is ended by the periodic cleanup task.
 SESSION_DETACHED_TTL_SECONDS = int(os.getenv("SESSION_DETACHED_TTL_SECONDS", "1800"))
+# How long a "this user still exists" answer is cached; a deleted account loses access within this time (FIX_PLAN P3-9)
+USER_CHECK_TTL_SECONDS = float(os.getenv("USER_CHECK_TTL_SECONDS", "60"))
 # Browser origins allowed to call the API (CORS) and to open the WebSocket.
 ALLOWED_ORIGINS = {
     os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/"),

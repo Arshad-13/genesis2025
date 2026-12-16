@@ -3,17 +3,23 @@
 Also the identity helpers other routes use: ``get_current_user_id`` (dependency) and
 ``resolve_user_id`` (shared by the HTTP middleware and the WebSocket handshake).
 """
+import logging
 import os
+import threading
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from app.config import USER_CHECK_TTL_SECONDS
+from app.core import database
 from app.core.database import get_db
 from app.core.security import verify_password, get_password_hash, create_access_token, decode_access_token, ACCESS_TOKEN_EXPIRE_MINUTES
 from app.models.user import User
 from app.schemas.auth import UserRegister, UserLogin, UserResponse
 from fastapi.security import OAuth2PasswordBearer
 
+logger = logging.getLogger(__name__)
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -69,17 +75,63 @@ def token_from(cookies, headers) -> str | None:
     return token or None
 
 
+_user_cache: dict[int, tuple[bool, float]] = {}  # user id -> (exists, monotonic time checked)
+_user_cache_lock = threading.Lock()
+
+
+def user_exists(user_id: int) -> bool:
+    """Whether the users table still has this id, cached for USER_CHECK_TTL_SECONDS (FIX_PLAN P3-9).
+
+    A signed token alone used to be enough, so a deleted account kept access until its token
+    expired (24 h by default). Without DATABASE_URL (tests, DB-less dev) there is no users table
+    to ask and every id is accepted. If the lookup fails, the last known answer stands (or the id
+    is accepted): an outage of the users DB shouldn't log everyone out.
+    """
+    if database.SessionLocal is None:
+        return True
+    now = time.monotonic()
+    with _user_cache_lock:
+        cached = _user_cache.get(user_id)
+    if cached is not None and now - cached[1] < USER_CHECK_TTL_SECONDS:
+        return cached[0]
+    try:
+        db = database.SessionLocal()
+        try:
+            exists = db.query(User.id).filter(User.id == user_id).first() is not None
+        finally:
+            db.close()
+    except Exception as e:
+        logger.warning(f"User lookup for id {user_id} failed, keeping last known state: {e}")
+        return cached[0] if cached is not None else True
+    with _user_cache_lock:
+        _user_cache[user_id] = (exists, now)
+    return exists
+
+
+def forget_user(user_id: int) -> None:
+    """Drop the cached answer for a user (call after deleting the account)."""
+    with _user_cache_lock:
+        _user_cache.pop(user_id, None)
+
+
+def _sub_as_int(payload: dict) -> int | None:
+    try:
+        return int(payload["sub"])
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
 def user_id_from_token(token: str | None) -> int | None:
-    """The integer user id (`sub` claim) of a valid token, else None."""
+    """The integer user id (`sub` claim) of a valid token whose user still exists, else None."""
     if not token:
         return None
     payload = _verify_token(token)
     if payload is None:
         return None
-    try:
-        return int(payload["sub"])
-    except (ValueError, TypeError):
+    user_id = _sub_as_int(payload)
+    if user_id is None or not user_exists(user_id):
         return None
+    return user_id
 
 
 def resolve_user_id(cookies, headers) -> int | None:
@@ -96,8 +148,9 @@ def resolve_user_id(cookies, headers) -> int | None:
 def get_current_user_id(request: Request) -> int:
     """Dependency: the caller's user id, taken from the JWT the middleware already verified.
 
-    Uses the token's `sub` claim and does not hit the users table, so it also works without
-    DATABASE_URL (the test suite). Raises 401 when the token has no integer `sub`.
+    Uses the token's `sub` claim, checked against the users table through a short cache
+    (``user_exists``; skipped without DATABASE_URL). Raises 401 when the token has no integer
+    `sub` or its user was deleted.
     """
     user_id = getattr(request.state, "user_id", None)
     if user_id is None:

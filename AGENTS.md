@@ -48,7 +48,7 @@ Full docs: `docs/README.md` (architecture, guides, API, configuration, data mode
 8. **`SafeDataBuffer`** (`app/services/buffers.py`) for any buffer shared between tasks or threads (e.g. `session.data_buffer`, read by API threads). Never use a raw list.
 9. **Docker service names** (`timescaledb`, `cpp-analytics`, `market-ingestor`) inside containers, never `localhost`.
 10. **Docker builds use the repo root as context.** `COPY` paths are root-relative, and the root `.dockerignore` is the only one.
-11. **Run tests after changes:** `cd backend && python -m pytest` (≈235 pass, 5 skip; `tests/requires_services` and the live C++ parity tests (`CPP_PARITY_ADDR=host:port`) are skipped by default). Frontend: `npm run lint` must report 0 errors.
+11. **Run tests after changes:** `cd backend && python -m pytest` (≈241 pass, 5 skip; `tests/requires_services` and the live C++ parity tests (`CPP_PARITY_ADDR=host:port`) are skipped by default). Frontend: `npm run lint` must report 0 errors.
 12. **Keep the docs true.** Update the matching `docs/` page in the same change. Add new bugs to `docs/FIX_PLAN.md`, and cross items out (`- [x] ~~…~~ — done <date>`) when fixed.
 
 ## Domain gotchas

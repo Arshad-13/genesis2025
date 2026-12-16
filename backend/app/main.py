@@ -201,8 +201,13 @@ async def cors_auth_middleware(request: Request, call_next):
             else:
                 # Routes that need the caller read it with auth.get_current_user_id. A token
                 # whose `sub` isn't an integer passes here and gets 401 from those routes.
-                request.state.user_id = auth.user_id_from_token(token)
-                response = await call_next(request)
+                user_id = auth.user_id_from_token(token)
+                if user_id is None and auth._sub_as_int(payload) is not None:
+                    # Valid signature, but the account no longer exists (FIX_PLAN P3-9)
+                    response = JSONResponse(status_code=401, content={"detail": "User no longer exists"})
+                else:
+                    request.state.user_id = user_id
+                    response = await call_next(request)
 
     response.headers["Access-Control-Allow-Origin"] = origin if origin in ALLOWED_ORIGINS else "http://localhost:5173"
     response.headers["Access-Control-Allow-Credentials"] = "true"

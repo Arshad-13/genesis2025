@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3: 7/9 · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 2/4 · Phase 7: 10/11
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3: 8/9 · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 2/4 · Phase 7: 10/11
 
 ---
 
@@ -146,8 +146,12 @@ predictions, replay analytics and strategy P&L are not meaningful.
     `SafeDataBuffer`) through `app/api/deps.py::owned_snapshots` (404 for missing or foreign). `/alerts/history` and `/alerts/stats`
     filter the audit log to the caller's sessions. The process-wide `state.data_buffer` is gone. The Microstructure Lab sends its
     session id; its "OFI" correlation feature and scatter axis were really OBI and are relabelled. Tests: `TestSessionScopedData`.
-- [ ] **P3-9 Deleted users keep access until their token expires.** `get_current_user_id` trusts the signed JWT `sub` without a users-table lookup.
+- [x] ~~**P3-9 Deleted users keep access until their token expires.** `get_current_user_id` trusts the signed JWT `sub` without a users-table lookup.~~
   Fix: short token lifetime plus refresh, or a cheap cached user lookup.
+  - ✅ **Done 2026-12-16:** `auth.user_exists` checks the users table, caching each answer for `USER_CHECK_TTL_SECONDS` (60 s).
+    `user_id_from_token` (middleware, `get_current_user_id`, WebSocket handshake) returns None for a deleted user, and the
+    middleware answers 401 "User no longer exists". A failed lookup keeps the last known answer (or accepts) so a users-DB
+    outage doesn't log everyone out; without `DATABASE_URL` the check is skipped. Tests: `tests/test_deleted_user.py`.
 
 ---
 

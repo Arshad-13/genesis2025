@@ -92,8 +92,9 @@ Every snapshot, whatever its source, follows the same path:
 JWT in an httpOnly `access_token` cookie (`app/api/auth.py`, `app/core/security.py`). One middleware in `app/main.py`
 handles CORS and authentication together. Every path except `PUBLIC_PATHS` (`/auth/login`, `/auth/register`, `/health`, the docs routes)
 needs the cookie (or an `Authorization: Bearer` header). The middleware stores the token's user id on
-`request.state.user_id`; routes read it with `auth.get_current_user_id` (the signed JWT `sub`, no users-table lookup,
-FIX_PLAN P3-9).
+`request.state.user_id`; routes read it with `auth.get_current_user_id`. The JWT `sub` is checked against the users table
+through a cache (`auth.user_exists`, `USER_CHECK_TTL_SECONDS`, 60 s), so a deleted account gets 401 within a minute
+instead of keeping access until its token expires (FIX_PLAN P3-9). Without `DATABASE_URL` the check is skipped.
 
 The WebSocket authenticates its own handshake with the same cookie (`app/api/websocket.py`) and closes with code 1008 if it's
 missing or invalid, if the browser `Origin` isn't an allowed frontend or the backend's own host, or if the session belongs

@@ -38,6 +38,7 @@ All in `app/config.py`.
 | Variable | Default | Notes |
 |---|---|---|
 | `MAX_SESSIONS_PER_USER` | `5` | Sessions one user may hold. At the cap, the user's least recently active sessions without a WebSocket are ended; if every session has one, the new WebSocket is closed with 1008 |
+| `USER_CHECK_TTL_SECONDS` | `60` | How long "this user still exists" is cached; a deleted account loses access within this time |
 | `SESSION_DETACHED_TTL_SECONDS` | `1800` | A session with no open WebSocket for this long is ended by the 5-minute cleanup task (its strategy and model state go with it) |
 
 ## Backend — paths
