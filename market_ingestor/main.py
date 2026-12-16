@@ -11,6 +11,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 import asyncio  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import time  # noqa: E402
 
 import grpc  # noqa: E402
@@ -95,6 +96,22 @@ class SmartQueue:
         """Get current queue size"""
         return self.queue.qsize()
 
+    def discard(self, predicate) -> int:
+        """Remove queued items for which ``predicate(item)`` is true, keeping the rest in order."""
+        kept, removed = [], 0
+        while True:
+            try:
+                item = self.queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            if predicate(item):
+                removed += 1
+            else:
+                kept.append(item)
+        for item in kept:
+            self.queue.put_nowait(item)
+        return removed
+
     def get_stats(self):
         """Get queue statistics"""
         return {
@@ -107,64 +124,85 @@ class SmartQueue:
         }
 
 
+SYMBOL_RE = re.compile(r"^[A-Z0-9]{2,20}$")
+DEFAULT_SYMBOL = "BTCUSDT"
+
+
+def max_symbols_from_env() -> int:
+    """INGESTOR_MAX_SYMBOLS (default 10): how many Binance streams may run at once."""
+    return max(1, int(os.getenv("INGESTOR_MAX_SYMBOLS", "10")))
+
+
 class LiveFeedServicer(live_pb2_grpc.LiveFeedServiceServicer):
+    """Streams Binance depth for a *set* of symbols (FIX_PLAN P3-7).
+
+    One BinanceDepthClient task per symbol, all feeding the same bounded queue; each snapshot
+    carries its symbol, and the backend routes it to the LIVE sessions that asked for it.
+    """
+
     def __init__(self):
         self.queue = SmartQueue(maxsize=queue_maxsize_from_env())  # bounded, drops oldest (P4-6)
-        self.current_client = None
-        self.current_symbol = None
-        self.current_task = None  # Track the streaming task
-        self._lock = asyncio.Lock()  # Protect concurrent _start_client / StreamSnapshots
+        self.max_symbols = max_symbols_from_env()
+        self.streams = {}          # SYMBOL -> asyncio.Task running BinanceDepthClient.stream
+        self.configured = False    # set by the first SetSymbols / ChangeSymbol
+        self._lock = asyncio.Lock()  # serialises changes to self.streams
+
+    @property
+    def symbols(self):
+        return sorted(self.streams)
+
+    async def SetSymbols(self, request, context):
+        """Stream exactly the requested set of symbols (empty stops everything)."""
+        wanted = sorted({s.upper() for s in request.symbols})
+        bad = [s for s in wanted if not SYMBOL_RE.match(s)]
+        if bad:
+            return live_pb2.SetSymbolsResponse(success=False, message=f"Invalid symbols: {bad}", symbols=self.symbols)
+        if len(wanted) > self.max_symbols:
+            return live_pb2.SetSymbolsResponse(
+                success=False, message=f"At most {self.max_symbols} symbols (INGESTOR_MAX_SYMBOLS)", symbols=self.symbols)
+        async with self._lock:
+            await self._set_symbols(wanted)
+        return live_pb2.SetSymbolsResponse(success=True, message=f"Streaming {self.symbols}", symbols=self.symbols)
 
     async def ChangeSymbol(self, request, context):
-        """Change the symbol being streamed"""
-        try:
-            symbol = request.symbol.upper()
-            print(f"[MARKET_INGESTOR] Changing symbol to {symbol}")
-            async with self._lock:
-                await self._start_client(symbol)
-            
-            return live_pb2.ChangeSymbolResponse(
-                success=True,
-                message=f"Successfully switched to {symbol}"
-            )
-        except Exception as e:
-            print(f"[MARKET_INGESTOR] Error changing symbol: {e}")
-            return live_pb2.ChangeSymbolResponse(
-                success=False,
-                message=f"Failed to change symbol: {str(e)}"
-            )
+        """Deprecated single-symbol form of SetSymbols, kept for older backends."""
+        symbol = request.symbol.upper()
+        if not SYMBOL_RE.match(symbol):
+            return live_pb2.ChangeSymbolResponse(success=False, message=f"Invalid symbol {symbol!r}")
+        async with self._lock:
+            await self._set_symbols([symbol])
+        return live_pb2.ChangeSymbolResponse(success=True, message=f"Successfully switched to {symbol}")
 
-    async def _start_client(self, symbol):
-        """Start a new Binance client for the given symbol (caller must hold self._lock)"""
-        if self.current_task and not self.current_task.done():
-            # Stop existing client streaming task
-            self.current_task.cancel()
-            try:
-                await self.current_task
-            except asyncio.CancelledError:
-                pass
-            print("[MARKET_INGESTOR] Cancelled previous streaming task")
-
-        self.current_symbol = symbol.lower()
-        self.current_client = BinanceDepthClient(self.current_symbol)
-
-        # Clear the queue of old data
-        while not self.queue.empty():
-            try:
-                self.queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
-
-        # Start streaming
-        self.current_task = asyncio.create_task(self.current_client.stream(self.queue))
-        print(f"[MARKET_INGESTOR] Started streaming {symbol}")
+    async def _set_symbols(self, wanted):
+        """Start streams for new symbols and stop the ones no longer wanted (caller holds self._lock)."""
+        self.configured = True
+        removed = [s for s in self.streams if s not in wanted]
+        stopping = []
+        for symbol in removed:
+            task = self.streams.pop(symbol)
+            task.cancel()
+            stopping.append(task)
+            print(f"[MARKET_INGESTOR] Stopped streaming {symbol}")
+        if stopping:
+            # A cancelled client stops emitting at once, but its WebSocket close handshake can take up to
+            # 10 s; don't hold the RPC (the backend waits 5 s) for it. The rest finishes in the background.
+            await asyncio.wait(stopping, timeout=1.0)
+            gone = set(removed)
+            dropped = self.queue.discard(lambda snap: snap.get("symbol") in gone)
+            if dropped:
+                print(f"[MARKET_INGESTOR] Dropped {dropped} queued snapshots of {sorted(gone)}")
+        for symbol in wanted:
+            if symbol not in self.streams:
+                client = BinanceDepthClient(symbol.lower())
+                self.streams[symbol] = asyncio.create_task(client.stream(self.queue), name=f"binance:{symbol}")
+                print(f"[MARKET_INGESTOR] Started streaming {symbol}")
 
     async def StreamSnapshots(self, request, context):
-        # Default to BTCUSDT if no specific symbol requested
+        # A backend that never calls SetSymbols/ChangeSymbol (older versions) still gets BTCUSDT
         async with self._lock:
-            if not self.current_client:
-                await self._start_client("BTCUSDT")
-            
+            if not self.configured and not self.streams:
+                await self._set_symbols([DEFAULT_SYMBOL])
+
         while True:
             try:
                 snap = await asyncio.wait_for(self.queue.get(), timeout=1.0)

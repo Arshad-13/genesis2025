@@ -12,8 +12,9 @@ FIX_PLAN P3-1 / P3-2 / P3-3 / P4-3.
   task (DB or CSV replay), drains its queues and starts the feeder for the new mode. LIVE sessions
   have no feeder task: ``live_data_dispatcher`` pushes ingestor snapshots to every session whose
   mode is LIVE.
-- The market ingestor streams one symbol per process. The most recent LIVE request sets it
-  (``runtime.active_symbol``), and every LIVE session receives that symbol.
+- Each LIVE session has its own symbol (FIX_PLAN P3-7). The ingestor streams the union of the LIVE
+  sessions' symbols (``runtime.active_symbols``, sent with SetSymbols whenever it changes), and
+  ``live_data_dispatcher`` gives each session only the snapshots for its symbol.
 """
 import asyncio
 import logging
@@ -122,24 +123,43 @@ def _drain(q: "queue.Queue") -> int:
             return n
 
 
-async def _notify_ingestor(symbol: str) -> None:
-    """Ask the market ingestor to stream ``symbol``. Failures are logged, not raised."""
+async def _notify_ingestor(symbols: list) -> None:
+    """Ask the market ingestor to stream exactly ``symbols``. Failures are logged, not raised.
+
+    An ingestor built before SetSymbols answers UNIMPLEMENTED; it then gets ChangeSymbol with the
+    first symbol, so it streams one symbol as before.
+    """
     try:
         async with grpc.aio.insecure_channel(f"{MARKET_INGESTOR_HOST}:{MARKET_INGESTOR_PORT}") as channel:
             stub = live_pb2_grpc.LiveFeedServiceStub(channel)
-            response = await stub.ChangeSymbol(
-                live_pb2.ChangeSymbolRequest(symbol=symbol), timeout=5.0
-            )
+            try:
+                response = await stub.SetSymbols(live_pb2.SetSymbolsRequest(symbols=symbols), timeout=5.0)
+            except grpc.aio.AioRpcError as e:
+                if e.code() != grpc.StatusCode.UNIMPLEMENTED or not symbols:
+                    raise
+                logger.warning("market_ingestor has no SetSymbols; streaming only %s", symbols[0])
+                response = await stub.ChangeSymbol(live_pb2.ChangeSymbolRequest(symbol=symbols[0]), timeout=5.0)
             if not response.success:
-                logger.warning(f"Failed to change symbol in market_ingestor: {response.message}")
+                logger.warning(f"market_ingestor refused symbols {symbols}: {response.message}")
     except Exception as e:
         logger.error(f"Error communicating with market_ingestor: {e}")
 
 
-def _release_live_symbol_if_unused() -> None:
-    if not session_manager.has_live_sessions():
-        runtime.active_symbol = None
+def live_symbols() -> list:
+    """Symbols of the active LIVE sessions, sorted."""
+    return sorted({s.symbol for s in list(session_manager.sessions.values())
+                   if s.is_active() and s.mode == "LIVE" and s.symbol})
+
+
+async def sync_ingestor_symbols() -> None:
+    """Tell the ingestor the current set of LIVE symbols, if it changed."""
+    wanted = live_symbols()
+    if wanted == runtime.active_symbols:
+        return
+    runtime.active_symbols = wanted
+    if not wanted:
         runtime.active_source = None
+    await _notify_ingestor(wanted)
 
 
 async def set_session_mode(
@@ -152,8 +172,8 @@ async def set_session_mode(
 
     Stops the current feeder, drops queued snapshots and the session's buffers (so replay and
     live data never mix), resets the session's DeepLOB window, then starts the feeder for the
-    new mode. Switching to LIVE sets the process-wide ingestor symbol (last request wins):
-    ``symbol`` if given, else the symbol already streaming, else BTCUSDT.
+    new mode. LIVE uses ``symbol`` if given, else BTCUSDT; the ingestor is then asked to stream
+    every LIVE session's symbol (P3-7), so other sessions keep theirs.
     """
     if mode not in MODES:
         raise ValueError(f"Invalid mode {mode!r}")
@@ -170,13 +190,11 @@ async def set_session_mode(
         previous = session.mode
         session.mode = mode
         if mode == "LIVE":
-            session.symbol = symbol or runtime.active_symbol or DEFAULT_LIVE_SYMBOL
-            runtime.active_symbol = session.symbol
+            session.symbol = symbol or DEFAULT_LIVE_SYMBOL
             runtime.active_source = source
-            await _notify_ingestor(session.symbol)
         else:
             session.symbol = None
-            _release_live_symbol_if_unused()
+        await sync_ingestor_symbols()
 
         session.last_activity = datetime.now()
         start_feeder(session)
@@ -231,7 +249,7 @@ async def release_session(session: UserSession) -> None:
     inference_engine.cleanup_session(session.session_id)
     strategy_manager.cleanup_session(session.session_id)
     if session.mode == "LIVE":
-        _release_live_symbol_if_unused()
+        await sync_ingestor_symbols()
 
 
 async def end_session(session_id: str) -> bool:

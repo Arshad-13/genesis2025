@@ -60,7 +60,9 @@ uses `grpc_tools.protoc`, and the backend has committed copies in `backend/app/g
   `spoofing_detected/side/volume_ratio/price_level`), the heuristic `regime`/`regime_label` and `repeated Anomaly`. `spoofing_risk` is 0–1.
 - `SessionRef { session_id }` → `ReleaseResponse { released, active_sessions }`: drops the state kept for that key.
 
-**`live.proto`**: `service LiveFeedService { rpc StreamSnapshots(SubscribeRequest) returns (stream LiveSnapshot); rpc ChangeSymbol(ChangeSymbolRequest) returns (ChangeSymbolResponse) }`
+**`live.proto`**: `service LiveFeedService { rpc StreamSnapshots(SubscribeRequest) returns (stream LiveSnapshot); rpc ChangeSymbol(ChangeSymbolRequest) returns (ChangeSymbolResponse); rpc SetSymbols(SetSymbolsRequest) returns (SetSymbolsResponse) }`.
+`SetSymbolsRequest { repeated string symbols }` is the full set to stream; `SetSymbolsResponse { success, message, repeated string symbols }`.
+`ChangeSymbol` is the deprecated one-symbol form.
 
 **When you change a `.proto`:** regenerate the backend stubs, then rebuild both service images:
 ```bash

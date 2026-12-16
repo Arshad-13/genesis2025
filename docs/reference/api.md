@@ -186,9 +186,9 @@ session starts in REPLAY unless the URL has `?mode=LIVE` (optionally `&symbol=ET
 The mode is per session and changes only through `POST /mode`:
 - **REPLAY mode:** `session_replay_loop` streams rows from `l2_orderbook` in TimescaleDB, holding a pooled connection only while it fetches each batch.
 - **REPLAY mode, session id containing `model-test`:** `session_csv_replay_loop` streams `REPLAY_CSV_PATH` instead. This is what the MarketPredict page uses.
-- **LIVE mode:** no feeder task; the session receives the ingestor feed through `live_data_dispatcher`. The ingestor streams
-  one symbol for the whole backend: the most recent LIVE request (`POST /mode` or `?mode=LIVE`) sets it and every LIVE
-  session receives it (FIX_PLAN P3-7).
+- **LIVE mode:** no feeder task; the session receives the ingestor feed through `live_data_dispatcher`. Each LIVE
+  session gets only its own symbol (`symbol` in `POST /mode` or `?symbol=`, default `BTCUSDT`); other users' LIVE
+  sessions keep theirs (FIX_PLAN P3-7).
 
 Switching mode cancels the session's feeder, drops its queued snapshots and clears its buffer and DeepLOB window, so replay
 and live data never mix.

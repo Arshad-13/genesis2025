@@ -50,9 +50,10 @@ session, with `/ws/{session_id}?mode=LIVE`. Switching one session doesn't affect
 A mode switch (`app/services/session_lifecycle.py::set_session_mode`) cancels the session's feeder task, drains its queues,
 clears its buffers and DeepLOB window, then starts the feeder for the new mode, so replay and live data never mix.
 
-The ingestor streams **one symbol for the whole backend**: the most recent LIVE request sets it (`runtime.active_symbol`)
-and every LIVE session receives that symbol (FIX_PLAN P3-7). `/health` and `/metrics` report `mode` as a summary
-(`REPLAY`, `LIVE` or `MIXED`); `/metrics` also has `sessions_by_mode` and `live_symbol`.
+Each LIVE session has **its own symbol** (FIX_PLAN P3-7). The ingestor streams the union of the LIVE sessions' symbols
+(`runtime.active_symbols`, sent with `SetSymbols` whenever it changes and again on every reconnect), and
+`live_data_dispatcher` gives each session only its symbol's snapshots. `/health` and `/metrics` report `mode` as a summary
+(`REPLAY`, `LIVE` or `MIXED`); both have `sessions_by_mode`, and `/metrics` has `live_symbols`.
 
 ## Snapshot path through the backend
 

@@ -64,8 +64,11 @@ session, which missed the snapshots in between; OFI is off for one snapshot and 
 ## Market ingestor — `market_ingestor/`
 
 A Python gRPC server on port 6000 that implements `LiveFeedService` from [`proto/live.proto`](../../proto/live.proto):
-- `StreamSnapshots(SubscribeRequest) → stream LiveSnapshot`
-- `ChangeSymbol(ChangeSymbolRequest) → ChangeSymbolResponse` (called by `POST /mode` with `mode=LIVE`)
+- `StreamSnapshots(SubscribeRequest) → stream LiveSnapshot`: snapshots of every streamed symbol, tagged with `symbol`
+- `SetSymbols(SetSymbolsRequest) → SetSymbolsResponse`: stream exactly this set (one Binance connection per symbol, at most
+  `INGESTOR_MAX_SYMBOLS`; empty stops all). The backend sends the union of its LIVE sessions' symbols (FIX_PLAN P3-7).
+- `ChangeSymbol(ChangeSymbolRequest) → ChangeSymbolResponse`: deprecated, same as `SetSymbols` with one symbol
+- A `StreamSnapshots` call before any `SetSymbols`/`ChangeSymbol` starts `BTCUSDT`, as older backends expect.
 
 | File | Contents |
 |---|---|

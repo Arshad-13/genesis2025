@@ -448,9 +448,10 @@ async def live_data_dispatcher():
             async with session_manager._lock:
                 current_sessions = list(session_manager.sessions.values())
 
-            # Only sessions in LIVE mode get live data (P3-3 / P4-3); REPLAY sessions have their own feeder.
+            # Only LIVE sessions get live data (P3-3 / P4-3), and only for their own symbol (P3-7).
+            symbol = snapshot.get("symbol")
             for session in current_sessions:
-                if session.is_active() and session.mode == "LIVE":
+                if session.is_active() and session.mode == "LIVE" and session.symbol == symbol:
                     try:
                         session.raw_snapshot_queue.put_nowait(snapshot)
                     except (queue.Full, AttributeError):
@@ -459,6 +460,19 @@ async def live_data_dispatcher():
         except Exception as e:
             logger.error(f"Live data dispatcher error: {e}")
             await asyncio.sleep(1)
+
+
+async def _resend_live_symbols(stub) -> None:
+    """On every (re)connect, tell the ingestor which symbols the LIVE sessions need (P3-7).
+
+    An ingestor that restarted, or was down when the set last changed, would otherwise stream
+    the wrong symbols. Older ingestors without SetSymbols keep their own default.
+    """
+    try:
+        await stub.SetSymbols(live_pb2.SetSymbolsRequest(symbols=list(runtime.active_symbols)), timeout=5.0)
+    except grpc.aio.AioRpcError as e:
+        if e.code() != grpc.StatusCode.UNIMPLEMENTED:
+            logger.warning(f"Could not send live symbols to market_ingestor: {e.details()}")
 
 
 async def live_grpc_loop():
@@ -471,6 +485,7 @@ async def live_grpc_loop():
             async with grpc.aio.insecure_channel(f"{MARKET_INGESTOR_HOST}:{MARKET_INGESTOR_PORT}") as channel:
                 stub = live_pb2_grpc.LiveFeedServiceStub(channel)
                 logger.info("Connected to market_ingestor gRPC service")
+                await _resend_live_symbols(stub)
 
                 async for msg in stub.StreamSnapshots(
                     live_pb2.SubscribeRequest(source="BINANCE")
@@ -478,7 +493,7 @@ async def live_grpc_loop():
                     if not session_manager.has_live_sessions():
                         continue  # nobody is in LIVE mode: drop the message
 
-                    logger.info(f"Received live snapshot: symbol={msg.symbol}, mid_price={msg.mid_price}")
+                    logger.debug(f"Received live snapshot: symbol={msg.symbol}, mid_price={msg.mid_price}")
 
                     snapshot = {
                         # analytics timestamp remains internal / synthetic

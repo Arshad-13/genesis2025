@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nlive.proto\x12\x04live\"+\n\nPriceLevel\x12\r\n\x05price\x18\x01 \x01(\x01\x12\x0e\n\x06volume\x18\x02 \x01(\x01\"\xa9\x01\n\x0cLiveSnapshot\x12\x0e\n\x06source\x18\x01 \x01(\t\x12\x0e\n\x06symbol\x18\x02 \x01(\t\x12\x13\n\x0b\x65xchange_ts\x18\x03 \x01(\t\x12\x11\n\tingest_ts\x18\x04 \x01(\t\x12\x1e\n\x04\x62ids\x18\x05 \x03(\x0b\x32\x10.live.PriceLevel\x12\x1e\n\x04\x61sks\x18\x06 \x03(\x0b\x32\x10.live.PriceLevel\x12\x11\n\tmid_price\x18\x07 \x01(\x01\"\"\n\x10SubscribeRequest\x12\x0e\n\x06source\x18\x01 \x01(\t\"%\n\x13\x43hangeSymbolRequest\x12\x0e\n\x06symbol\x18\x01 \x01(\t\"8\n\x14\x43hangeSymbolResponse\x12\x0f\n\x07success\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t2\x99\x01\n\x0fLiveFeedService\x12?\n\x0fStreamSnapshots\x12\x16.live.SubscribeRequest\x1a\x12.live.LiveSnapshot0\x01\x12\x45\n\x0c\x43hangeSymbol\x12\x19.live.ChangeSymbolRequest\x1a\x1a.live.ChangeSymbolResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nlive.proto\x12\x04live\"+\n\nPriceLevel\x12\r\n\x05price\x18\x01 \x01(\x01\x12\x0e\n\x06volume\x18\x02 \x01(\x01\"\xa9\x01\n\x0cLiveSnapshot\x12\x0e\n\x06source\x18\x01 \x01(\t\x12\x0e\n\x06symbol\x18\x02 \x01(\t\x12\x13\n\x0b\x65xchange_ts\x18\x03 \x01(\t\x12\x11\n\tingest_ts\x18\x04 \x01(\t\x12\x1e\n\x04\x62ids\x18\x05 \x03(\x0b\x32\x10.live.PriceLevel\x12\x1e\n\x04\x61sks\x18\x06 \x03(\x0b\x32\x10.live.PriceLevel\x12\x11\n\tmid_price\x18\x07 \x01(\x01\"\"\n\x10SubscribeRequest\x12\x0e\n\x06source\x18\x01 \x01(\t\"%\n\x13\x43hangeSymbolRequest\x12\x0e\n\x06symbol\x18\x01 \x01(\t\"8\n\x14\x43hangeSymbolResponse\x12\x0f\n\x07success\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t\"$\n\x11SetSymbolsRequest\x12\x0f\n\x07symbols\x18\x01 \x03(\t\"G\n\x12SetSymbolsResponse\x12\x0f\n\x07success\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t\x12\x0f\n\x07symbols\x18\x03 \x03(\t2\xda\x01\n\x0fLiveFeedService\x12?\n\x0fStreamSnapshots\x12\x16.live.SubscribeRequest\x1a\x12.live.LiveSnapshot0\x01\x12\x45\n\x0c\x43hangeSymbol\x12\x19.live.ChangeSymbolRequest\x1a\x1a.live.ChangeSymbolResponse\x12?\n\nSetSymbols\x12\x17.live.SetSymbolsRequest\x1a\x18.live.SetSymbolsResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -41,6 +41,10 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_CHANGESYMBOLREQUEST']._serialized_end=310
   _globals['_CHANGESYMBOLRESPONSE']._serialized_start=312
   _globals['_CHANGESYMBOLRESPONSE']._serialized_end=368
-  _globals['_LIVEFEEDSERVICE']._serialized_start=371
-  _globals['_LIVEFEEDSERVICE']._serialized_end=524
+  _globals['_SETSYMBOLSREQUEST']._serialized_start=370
+  _globals['_SETSYMBOLSREQUEST']._serialized_end=406
+  _globals['_SETSYMBOLSRESPONSE']._serialized_start=408
+  _globals['_SETSYMBOLSRESPONSE']._serialized_end=479
+  _globals['_LIVEFEEDSERVICE']._serialized_start=482
+  _globals['_LIVEFEEDSERVICE']._serialized_end=700
 # @@protoc_insertion_point(module_scope)

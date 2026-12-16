@@ -28,7 +28,7 @@ class RuntimeState:
 
     def __init__(self):
         self.active_source = None     # e.g. "BINANCE"; set by the latest LIVE request
-        self.active_symbol = None     # symbol the ingestor streams (process-wide, last LIVE request wins)
+        self.active_symbols = []      # symbols the ingestor was asked to stream: union of LIVE sessions' (P3-7)
         self.engine_mode = "unknown"  # "cpp" | "python" | "unknown"
         self.cpp_client = None        # CppAnalyticsClient once connected
 

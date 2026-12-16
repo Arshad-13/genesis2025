@@ -26,9 +26,8 @@ def _bad_request(message: str) -> JSONResponse:
 async def set_mode(payload: dict, user_id: int = Depends(get_current_user_id)):
     """Switch one of the caller's sessions between REPLAY and LIVE (body: session_id, mode, symbol?, source?).
 
-    Stops the session's replay feeder (or starts it again) and clears its buffers. LIVE sets the
-    ingestor's symbol for the whole process: the most recent LIVE request wins, and every LIVE
-    session receives that symbol.
+    Stops the session's replay feeder (or starts it again) and clears its buffers. LIVE streams
+    ``symbol`` (default BTCUSDT) for this session only; other LIVE sessions keep their symbols (P3-7).
     """
     session_id = payload.get("session_id")
     mode = payload.get("mode")

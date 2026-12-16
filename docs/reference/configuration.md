@@ -79,6 +79,7 @@ The model checkpoints are found automatically in `<repo>/ml/checkpoints` (local)
 
 | Variable | Default | Notes |
 |---|---|---|
+| `INGESTOR_MAX_SYMBOLS` | `10` | Most symbols the ingestor streams at once (one Binance connection each); `SetSymbols` with more is refused |
 | `INGESTOR_QUEUE_MAXSIZE` | `1000` | Snapshots buffered while the backend isn't consuming (about 100 s at 100 ms). When full, the oldest is dropped. Must be ≥ 1 |
 
 ## docker-compose

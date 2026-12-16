@@ -44,6 +44,11 @@ class LiveFeedServiceStub(object):
                 request_serializer=live__pb2.ChangeSymbolRequest.SerializeToString,
                 response_deserializer=live__pb2.ChangeSymbolResponse.FromString,
                 _registered_method=True)
+        self.SetSymbols = channel.unary_unary(
+                '/live.LiveFeedService/SetSymbols',
+                request_serializer=live__pb2.SetSymbolsRequest.SerializeToString,
+                response_deserializer=live__pb2.SetSymbolsResponse.FromString,
+                _registered_method=True)
 
 
 class LiveFeedServiceServicer(object):
@@ -61,6 +66,12 @@ class LiveFeedServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def SetSymbols(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_LiveFeedServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -73,6 +84,11 @@ def add_LiveFeedServiceServicer_to_server(servicer, server):
                     servicer.ChangeSymbol,
                     request_deserializer=live__pb2.ChangeSymbolRequest.FromString,
                     response_serializer=live__pb2.ChangeSymbolResponse.SerializeToString,
+            ),
+            'SetSymbols': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetSymbols,
+                    request_deserializer=live__pb2.SetSymbolsRequest.FromString,
+                    response_serializer=live__pb2.SetSymbolsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -129,6 +145,33 @@ class LiveFeedService(object):
             '/live.LiveFeedService/ChangeSymbol',
             live__pb2.ChangeSymbolRequest.SerializeToString,
             live__pb2.ChangeSymbolResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetSymbols(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/live.LiveFeedService/SetSymbols',
+            live__pb2.SetSymbolsRequest.SerializeToString,
+            live__pb2.SetSymbolsResponse.FromString,
             options,
             channel_credentials,
             insecure,

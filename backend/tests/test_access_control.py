@@ -372,12 +372,12 @@ async def test_live_dispatcher_feeds_only_live_sessions():
     from app.state import raw_snapshot_queue
 
     live, replay = UserSession("unit-live", 1), UserSession("unit-replay", 1)
-    live.mode = "LIVE"
+    live.mode, live.symbol = "LIVE", "BTCUSDT"
     for s in (live, replay):
         session_manager.sessions[s.session_id] = s
     task = asyncio.create_task(live_data_dispatcher())
     try:
-        raw_snapshot_queue.put_nowait({"timestamp": "now", "bids": [], "asks": []})
+        raw_snapshot_queue.put_nowait({"timestamp": "now", "bids": [], "asks": [], "symbol": "BTCUSDT"})
         for _ in range(100):
             if live.raw_snapshot_queue.qsize():
                 break
@@ -389,6 +389,74 @@ async def test_live_dispatcher_feeds_only_live_sessions():
         for s in (live, replay):
             session_manager.sessions.pop(s.session_id, None)
             s.shutdown()
+
+
+# --------------------------------------------------
+# P3-7: one live symbol per session
+# --------------------------------------------------
+async def test_live_dispatcher_routes_by_symbol():
+    from app.services.pipeline import live_data_dispatcher
+    from app.services.sessions import UserSession
+    from app.state import raw_snapshot_queue
+
+    btc, eth = UserSession("unit-btc", 1), UserSession("unit-eth", 2)
+    btc.mode, btc.symbol = "LIVE", "BTCUSDT"
+    eth.mode, eth.symbol = "LIVE", "ETHUSDT"
+    for s in (btc, eth):
+        session_manager.sessions[s.session_id] = s
+    task = asyncio.create_task(live_data_dispatcher())
+    try:
+        for symbol in ("BTCUSDT", "ETHUSDT", "ETHUSDT", "SOLUSDT"):
+            raw_snapshot_queue.put_nowait({"timestamp": "now", "bids": [], "asks": [], "symbol": symbol})
+        for _ in range(100):
+            if btc.raw_snapshot_queue.qsize() + eth.raw_snapshot_queue.qsize() >= 3:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
+        assert btc.raw_snapshot_queue.qsize() == 1
+        assert eth.raw_snapshot_queue.qsize() == 2
+        assert {btc.raw_snapshot_queue.get_nowait()["symbol"]} == {"BTCUSDT"}
+    finally:
+        task.cancel()
+        for s in (btc, eth):
+            session_manager.sessions.pop(s.session_id, None)
+            s.shutdown()
+
+
+async def test_ingestor_streams_the_union_of_live_symbols(monkeypatch):
+    """A second user's LIVE symbol no longer replaces the first user's (FIX_PLAN P3-7)."""
+    from app.services.sessions import UserSession
+    from app.state import runtime
+
+    sent = []
+
+    async def fake_notify(symbols):
+        sent.append(list(symbols))
+
+    monkeypatch.setattr(session_lifecycle, "_notify_ingestor", fake_notify)
+    monkeypatch.setattr(runtime, "active_symbols", [])
+    a, b = UserSession("unit-sym-a", 1), UserSession("unit-sym-b", 2)
+    for s in (a, b):
+        session_manager.sessions[s.session_id] = s
+    try:
+        await session_lifecycle.set_session_mode(a, "LIVE", "BTCUSDT")
+        await session_lifecycle.set_session_mode(b, "LIVE", "ETHUSDT")
+        assert a.symbol == "BTCUSDT" and b.symbol == "ETHUSDT"
+        assert sent == [["BTCUSDT"], ["BTCUSDT", "ETHUSDT"]]
+
+        await session_lifecycle.set_session_mode(b, "LIVE", "BTCUSDT")   # same set again: no call
+        await session_lifecycle.set_session_mode(a, "LIVE")              # default symbol, still BTC
+        assert sent[-1] == ["BTCUSDT"] and len(sent) == 3
+
+        await session_lifecycle.set_session_mode(a, "REPLAY")
+        assert len(sent) == 3                                            # b still needs BTC
+        session_manager.sessions.pop(b.session_id)
+        await session_lifecycle.release_session(b)
+        assert sent[-1] == [] and runtime.active_symbols == []
+    finally:
+        for s in (a, b):
+            session_manager.sessions.pop(s.session_id, None)
+            await session_lifecycle.release_session(s)
 
 
 # --------------------------------------------------

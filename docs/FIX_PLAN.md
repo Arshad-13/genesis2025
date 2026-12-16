@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3: 8/9 · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 3/4 · Phase 7: 10/11
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 9/11 · Phase 3 complete · Phase 4: 16/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 3/4 · Phase 7: 10/11
 
 ---
 
@@ -137,8 +137,16 @@ predictions, replay analytics and strategy P&L are not meaningful.
   - ✅ **Done 2026-12-15:** `load_l2_data.py` reads `DB_*` from env/`backend/.env`; the scripts with hard-coded URLs were removed.
 - [x] ~~**P3-6 Session ids weren't validated.** Any string became part of a report file name (`trades_<session_id>_<ts>.csv`), so a crafted id could write outside `REPORTS_DIR`.~~
   - ✅ **Done 2026-12-15:** the WebSocket refuses ids outside `[A-Za-z0-9_-]{1,128}` (1008), `generate_trades_csv` re-checks the id, and report downloads must match `^trades_[A-Za-z0-9_-]{1,160}\.csv$` (400) inside the caller's folder (404 if absent).
-- [ ] **P3-7 One live symbol for the whole process.** `market_ingestor` streams a single symbol, so one user's LIVE symbol change switches every LIVE session.
+- [x] ~~**P3-7 One live symbol for the whole process.** `market_ingestor` streams a single symbol, so one user's LIVE symbol change switches every LIVE session.~~
   Fix: let the ingestor stream several symbols and tag snapshots, then have `live_data_dispatcher` route by `session.symbol`.
+  - ✅ **Done 2026-12-16:** new `SetSymbols` RPC in `proto/live.proto` (stubs regenerated). The ingestor runs one Binance stream per
+    symbol (max `INGESTOR_MAX_SYMBOLS`); `ChangeSymbol` stays as a one-symbol alias. The backend sends the union of LIVE sessions'
+    symbols on every mode change, session release and reconnect (`session_lifecycle.sync_ingestor_symbols`), falls back to
+    `ChangeSymbol` against an old ingestor, and the dispatcher routes by `snapshot.symbol == session.symbol`. `/metrics` reports
+    `live_symbols` (list) instead of `live_symbol`. Tests: `test_live_dispatcher_routes_by_symbol`,
+    `test_ingestor_streams_the_union_of_live_symbols`, `market_ingestor/tests/test_symbols.py`. Checked against live Binance: BTCUSDT and ETHUSDT
+    interleave on one stream, and a switch to SOLUSDT returns at once (cancelled clients close in the background) and drops
+    the removed symbols' queued snapshots.
 - [x] ~~**P3-8 Process-wide data endpoints show every session's data.** `/features`, `/snapshot/latest`, `/anomalies*`, `/trades/*`, `/lab/correlations`,~~
   `/alerts/history` and `/alerts/stats` read the shared `data_buffer` or analytics engine, so any user sees data from other users' sessions.
   Fix: serve them per session (with the P3-2 ownership check) once the engine is per session (P2-3).
