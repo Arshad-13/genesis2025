@@ -70,7 +70,8 @@ backend/
 
 1. Create the SQLAlchemy tables if `DATABASE_URL` is set.
 2. Unless `TEST_AUTH_BYPASS=true` (the test suite), initialise the asyncpg pool and connect to the C++ engine
-   (`initialize_cpp_engine`; uses the Python engine if `USE_CPP_ENGINE=false` or the connection fails).
+   (`initialize_cpp_engine`; uses the Python engine unless `USE_CPP_ENGINE=true` and the connection succeeds. Python is the
+   default since FIX_PLAN P2-10).
 3. Start `live_data_dispatcher` and `live_grpc_loop` (consumes the ingestor while any session is LIVE).
 4. Start a cleanup task that, every 5 minutes, ends inactive sessions and sessions with no WebSocket for
    `SESSION_DETACHED_TTL_SECONDS`, with their feeder, model and strategy state (`session_lifecycle.cleanup_stale_sessions`).

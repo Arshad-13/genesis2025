@@ -19,7 +19,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 # 2. Build and start the four services
 cd backend
-docker compose up -d --build        # timescaledb, cpp-analytics, market-ingestor, backend
+docker compose up -d --build        # timescaledb, market-ingestor, backend (add --profile cpp for the optional C++ engine)
 
 # 3. Load the market data into TimescaleDB (once; it takes a while)
 cd ..
@@ -49,7 +49,7 @@ Use this for backend development, since you get `--reload`.
 
 ```bash
 cd backend
-docker compose up -d timescaledb cpp-analytics market-ingestor
+docker compose up -d timescaledb market-ingestor
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt                 # pinned runtime deps + test tools
 pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
@@ -57,7 +57,7 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 `backend/.env` defaults point at `127.0.0.1:5433` (TimescaleDB), `localhost:50051` (C++) and `localhost:6000` (ingestor).
-Without the C++ container, set `USE_CPP_ENGINE=false`. Without the database, auth and replay won't work, but the
+The C++ engine is off by default (`USE_CPP_ENGINE=false`); to try it, start `cpp_engine` and set `USE_CPP_ENGINE=true`. Without the database, auth and replay won't work, but the
 unit tests still do.
 
 ## Live mode
@@ -76,4 +76,4 @@ LIVE has known accuracy issues (P1-5, P2-4).
 | CORS error in the browser | The frontend origin must be `FRONTEND_URL`, `localhost:5173` or `127.0.0.1:5173` |
 | Replay never starts | Database empty, or the pool is exhausted (10 sessions max, P3-1). Check `GET /db/health` |
 | MarketPredict shows nothing in Docker | Compose mounts `../data` read-only at `/data`; check that `data/l2_clean.csv` exists on the host |
-| `engine: python` in `/engine/status` | The C++ engine isn't reachable. Check `docker compose logs cpp-analytics` |
+| `engine: python` in `/engine/status` | Expected: Python is the default. With `USE_CPP_ENGINE=true` it means the C++ engine isn't reachable; check `docker compose logs cpp-analytics` |

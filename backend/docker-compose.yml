@@ -28,6 +28,9 @@ services:
           cpus: "0.5"
 
   cpp-analytics:
+    # Optional (FIX_PLAN P2-10): the backend uses the Python engine unless USE_CPP_ENGINE=true.
+    # Start with: USE_CPP_ENGINE=true docker compose --profile cpp up -d
+    profiles: ["cpp"]
     build:
       context: ..
       dockerfile: cpp_engine/Dockerfile
@@ -90,12 +93,10 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
-      cpp-analytics:
-        condition: service_started
       market-ingestor:
         condition: service_started
     environment:
-      USE_CPP_ENGINE: "true"
+      USE_CPP_ENGINE: "${USE_CPP_ENGINE:-false}"
       CPP_ENGINE_HOST: cpp-analytics
       CPP_ENGINE_PORT: "50051"
       MARKET_INGESTOR_HOST: market-ingestor
