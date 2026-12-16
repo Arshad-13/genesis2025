@@ -7,7 +7,7 @@ Per fold k this writes to CHECKPOINT_DIR:
   best_deeplob_fold{k}.pth      weights from the epoch with the lowest validation loss
   scaler_params_fold{k}.json    the scaler fitted on fold k's training rows only (P5-1)
   metrics.json                  per-fold validation metrics of the saved epoch (merged across runs)
-and at the end, for the served fold s (best validation macro-F1 unless --serve-fold is given):
+and at the end, for the served fold s (the latest fold in metrics.json unless --serve-fold is given):
   scaler_params.json            copy of scaler_params_fold{s}.json (the file inference.py loads)
   metrics.json["served"]        which fold is served and why
 
@@ -140,8 +140,11 @@ def choose_served_fold(metrics, forced=None):
         if str(forced) not in folds:
             raise SystemExit(f"--serve-fold {forced}: no metrics for that fold")
         return int(forced), "forced by --serve-fold"
-    best = max(folds, key=lambda k: folds[k]["val"]["macro_f1"])
-    return int(best), "highest validation macro-F1 of the folds in metrics.json"
+    # The latest fold, not the best-scoring one (FIX_PLAN P5-2): each fold is validated on a different
+    # period, so comparing their scores mostly compares market periods. The latest fold trains on the
+    # most data, including every earlier validation block, and its validation block is the most recent.
+    latest = max(folds, key=int)
+    return int(latest), "latest fold: most training data and the most recent validation period"
 
 
 def benchmark(args, device, features, labels, ends, folds):
@@ -292,7 +295,7 @@ def main():
     p.add_argument("--nrows", type=int, default=None, help="read only the first N rows (smoke tests only)")
     p.add_argument("--resume", action="store_true",
                    help="continue a fold from resume_state_fold{k}.pt (written after every epoch)")
-    p.add_argument("--serve-fold", type=int, default=None, help="force the served fold instead of best macro-F1")
+    p.add_argument("--serve-fold", type=int, default=None, help="force the served fold instead of the latest one")
     p.add_argument("--benchmark", type=int, default=None, metavar="N",
                    help="time N train and N val batches of fold 5, print the extrapolation and exit")
     args = p.parse_args()
