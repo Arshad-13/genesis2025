@@ -5,7 +5,9 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
-from data_loader import DataHandler, LOBDataset
+from torch.utils.data import TensorDataset
+
+from data_loader import DataHandler, apply_scaler, fit_scaler
 from model import DeepLOB
 from paths import DATASET_PATH
 
@@ -17,7 +19,10 @@ def test_training():
     
     # Load small dataset
     handler = DataHandler(DATASET_PATH)
-    features, mid_prices, mean, std = handler.load_data(nrows=5000)
+    features, mid_prices = handler.load_data(nrows=5000)
+    # Fit on the first 80% of rows only (no look-ahead), as train.py does per fold
+    mean, std = fit_scaler(features[: int(len(features) * 0.8)])
+    features = apply_scaler(features, mean, std)
     
     # Generate labels
     labels, valid_mask = handler.labeler.get_labels(mid_prices)
@@ -34,7 +39,7 @@ def test_training():
     print(f"Class distribution: {dict(zip(unique, counts))}")
     
     # Create dataset and loader
-    dataset = LOBDataset(X, y)
+    dataset = TensorDataset(torch.from_numpy(X), torch.from_numpy(y).long())
     loader = DataLoader(dataset, batch_size=16, shuffle=True)
     
     # Initialize model

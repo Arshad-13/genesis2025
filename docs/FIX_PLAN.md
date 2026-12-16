@@ -14,7 +14,7 @@ platform's outputs mean nothing while the data is scrambled.
   Line numbers drift, so search for the symbol if a line has moved.
 - Add new findings to the right phase with the next free ID. Don't reuse IDs.
 
-**Progress:** Phase 0 complete · Phase 1: 5/6 done (P1-4 retrain pending) · Phases 2–7 open
+**Progress:** Phase 0 complete · Phase 1 complete · Phase 2: 8/10 · Phase 3: 6/9 · Phase 4: 13/16 · Phase 5: 2/3 (P5-2 partly done) · Phase 6: 0/2 · Phase 7: 10/11
 
 ---
 
@@ -57,12 +57,16 @@ predictions, replay analytics and strategy P&L are not meaningful.
   The file has 3,730,870 rows, not the 1.3M the old docs claimed.
   - Fix: regenerate `ts` with the correct unit in `backend/scripts/data/prepare_csv.py`, and record the real time span in `data/README.md`.
   - ✅ **Done 2026-12-15:** the epoch was in **milliseconds** read as microseconds (not seconds as ms). Recovered exactly: data spans 2023-01-09 22:17:40.926 → 2023-01-20 18:10:48.672 UTC.
-- [ ] **P1-4 The model was trained on scrambled features (train/serve skew).** `ml/src/data_loader.py:80` selects
+- [x] ~~**P1-4 The model was trained on scrambled features (train/serve skew).** `ml/src/data_loader.py:80` selects~~
   columns by header name, so the model learned the wrong feature order. The scaler `mean[1]` is ≈19,867, a price, not a volume.
   Live inference (`backend/app/services/inference.py::_extract_features`) supplies the true order, so live z-scores are around −13 to +53.
   Depends on P1-1.
   - Fix: retrain on the corrected CSV. Regenerate `ml/checkpoints/*.pth` and `scaler_params.json`.
   - Done when: scaler means are prices for price columns and volumes for volume columns, and live z-scores are mostly within ±5.
+  - ✅ **Done 2026-12-16:** fold 5 retrained on the corrected CSV with the per-fold scaler (P5-1). Best epoch 11 of 16: val accuracy
+    60.84% (majority baseline 57.82%), macro-F1 0.465. Scaler means are ≈19,654 for prices and 1–18 for volumes. On 200 replay rows,
+    99% of |z| ≤ 4.1, and every price z-score is ≤ 0.82. `best_deeplob_fold1-4.pth` were removed (trained on the old columns).
+    Metrics: `ml/checkpoints/metrics.json`, `ml/README.md`. The model is weak: it predicts Neutral 78% of the time.
 - [x] ~~**P1-5 The ingestor merges full snapshots as if they were diffs.** The Binance `depth20@100ms` stream sends complete~~
   top-20 snapshots, but `market_ingestor/binance_depth.py:16` merges them into persistent dicts. Levels that leave the book are never removed, so the book becomes crossed and stale.
   - Fix: replace the book on every message instead of merging.
@@ -220,10 +224,15 @@ predictions, replay analytics and strategy P&L are not meaningful.
 
 ## Phase 5 — ML quality (after Phase 1)
 
-- [ ] **P5-1 Normalisation leaks across CV folds.** The mean and std are computed on the whole dataset before `TimeSeriesSplit`
+- [x] ~~**P5-1 Normalisation leaks across CV folds.** The mean and std are computed on the whole dataset before `TimeSeriesSplit`~~
   (`ml/src/train.py:55`). Fix: fit the scaler on each training fold only.
+  - ✅ **Done 2026-12-16:** `train.py` fits a z-score per fold on the rows that fold's training windows read, and writes
+    `scaler_params_fold{k}.json`. Windows are built lazily. `--resume` continues a killed run from the last epoch.
 - [ ] **P5-2 Choose the serving checkpoint deliberately.** Serving uses `best_deeplob_fold5.pth` without saying why.
   Record each fold's metrics in `ml/README` or a metrics file, and choose the checkpoint by validation score.
+  - 🟡 **Partly done 2026-12-16:** `train.py` records per-fold metrics in `ml/checkpoints/metrics.json` and picks the served fold
+    by validation macro-F1 (or `--serve-fold`). Only fold 5 has been trained: all five folds take ≈5.2 h on CPU. Still to do: run
+    `python train.py` (all folds) and compare.
 - [x] ~~**P5-3 Remove the hard-coded `D:\` paths in `backend/scripts/data/prepare_csv.py:3-4`.** Take arguments instead.~~
   - ✅ **Done 2026-12-15:** `prepare_csv.py` takes `RAW OUT` arguments, uses `unit="ms"` and validates its output.
 

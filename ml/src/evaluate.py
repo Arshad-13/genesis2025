@@ -1,99 +1,58 @@
+"""Evaluate one fold's checkpoint on that fold's validation windows, using that fold's scaler.
 
-import torch
-import numpy as np
-import pandas as pd
-from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.model_selection import TimeSeriesSplit
-import matplotlib.pyplot as plt
-import seaborn as sns
-
-from data_loader import DataHandler, LOBDataset
-from model import DeepLOB
+  python evaluate.py --fold 5
+"""
+import argparse
+import json
 import os
+
+import numpy as np
+import torch
+from sklearn.metrics import classification_report, confusion_matrix
+
+from data_loader import CLASS_NAMES, DataHandler, apply_scaler, fold_splits, iterate_batches, WINDOW_STRIDE
+from model import DeepLOB
 from paths import DATASET_PATH, CHECKPOINT_DIR
 
-def evaluate_model(fold_num=5):
+
+def evaluate_model(fold_num=5, batch_size=128):
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"Using device: {device}")
 
-    # 1. Load Data
     handler = DataHandler(DATASET_PATH)
-    features, mid_prices, mean, std = handler.load_data(nrows=None)
-    
-    # Generate labels
-    print("Generating labels...")
+    features, mid_prices = handler.load_data()
     labels, valid_mask = handler.labeler.get_labels(mid_prices)
-    
-    # Prepare windows
-    X, y = handler.prepare_windows(features, labels, valid_mask, stride=10)
-    
-    # Reconstruct the split for the specific fold
-    tscv = TimeSeriesSplit(n_splits=5)
-    current_fold = 0
-    
-    X_val = None
-    y_val = None
-    
-    # Walk forward to find the validation indices for the requested fold
-    indices = np.arange(len(X))
-    for train_index, val_index in tscv.split(indices):
-        current_fold += 1
-        if current_fold == fold_num:
-            X_val = X[val_index]
-            y_val = y[val_index]
-            break
-            
-    if X_val is None:
-        print(f"Error: Fold {fold_num} not found.")
-        return
+    ends = handler.window_end_indices(valid_mask, stride=WINDOW_STRIDE)
+    va = {k: v for k, _, v in fold_splits(len(ends))}[fold_num]
 
-    # Convert to Tensor
-    X_val_tensor = torch.FloatTensor(X_val)
-    y_val_tensor = torch.LongTensor(y_val)
-    
-    # Load Model
+    # The scaler saved with this fold's checkpoint (fitted on its training rows only).
+    with open(os.path.join(CHECKPOINT_DIR, f"scaler_params_fold{fold_num}.json")) as f:
+        s = json.load(f)
+    feats = torch.from_numpy(apply_scaler(features, np.array(s["mean"]), np.array(s["std"])))
+
     model = DeepLOB(y_len=3).to(device)
     model_path = os.path.join(CHECKPOINT_DIR, f"best_deeplob_fold{fold_num}.pth")
     print(f"Loading model from {model_path}...")
-    model.load_state_dict(torch.load(model_path, map_location=device))
+    model.load_state_dict(torch.load(model_path, map_location=device, weights_only=True))
     model.eval()
-    
-    # Predict
-    BATCH_SIZE = 128
-    dataset = LOBDataset(X_val_tensor, y_val_tensor)
-    loader = torch.utils.data.DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False)
-    
-    all_preds = []
-    all_targets = []
-    
-    print("Running inference...")
+
+    all_preds, all_targets = [], []
     with torch.no_grad():
-        for inputs, targets in loader:
-            inputs = inputs.to(device)
-            outputs = model(inputs)
-            _, predicted = outputs.max(1)
-            
-            all_preds.extend(predicted.cpu().numpy())
-            all_targets.extend(targets.cpu().numpy())
-            
-    # Metrics
-    print("\n" + "="*60)
-    print(f"EVALUATION REPORT (Fold {fold_num})")
-    print("="*60)
-    
-    print(classification_report(all_targets, all_preds, target_names=['Down', 'Neutral', 'Up']))
-    
-    # Confusion Matrix
-    cm = confusion_matrix(all_targets, all_preds)
-    print("\nConfusion Matrix:")
+        for X, y in iterate_batches(feats, ends[va], labels, batch_size, shuffle=False):
+            all_preds.append(model(X.to(device)).argmax(1).cpu().numpy())
+            all_targets.append(y.numpy())
+    all_preds, all_targets = np.concatenate(all_preds), np.concatenate(all_targets)
+
+    print("\n" + "=" * 60)
+    print(f"EVALUATION REPORT (Fold {fold_num}, {len(all_targets)} validation windows)")
+    print("=" * 60)
+    print(classification_report(all_targets, all_preds, labels=[0, 1, 2], target_names=CLASS_NAMES, zero_division=0))
+    cm = confusion_matrix(all_targets, all_preds, labels=[0, 1, 2])
+    print("Confusion matrix (rows = true, cols = predicted):")
     print(cm)
-    
-    # Calculate Per-Class Accuracy
-    class_acc = cm.diagonal() / cm.sum(axis=1)
-    print("\nPer-Class Accuracy:")
-    print(f"Down:    {class_acc[0]*100:.2f}%")
-    print(f"Neutral: {class_acc[1]*100:.2f}%")
-    print(f"Up:      {class_acc[2]*100:.2f}%")
+
 
 if __name__ == "__main__":
-    evaluate_model(fold_num=5)
+    p = argparse.ArgumentParser()
+    p.add_argument("--fold", type=int, default=5)
+    evaluate_model(fold_num=p.parse_args().fold)

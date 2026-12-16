@@ -1,0 +1,263 @@
+{
+ "folds": {
+  "5": {
+   "checkpoint": "best_deeplob_fold5.pth",
+   "scaler": "scaler_params_fold5.json",
+   "n_train": 310897,
+   "n_val": 62179,
+   "period": {
+    "train_rows": [
+     0,
+     3109060
+    ],
+    "train_ts": [
+     "2023-01-09 22:17:40.926+00:00",
+     "2023-01-18 22:51:37.310+00:00"
+    ],
+    "val_rows": [
+     3108970,
+     3730860
+    ],
+    "val_ts": [
+     "2023-01-18 22:51:14.983+00:00",
+     "2023-01-20 18:10:46.420+00:00"
+    ]
+   },
+   "train_class_balance": {
+    "Down": 0.2363,
+    "Neutral": 0.5288,
+    "Up": 0.2349
+   },
+   "val_class_balance": {
+    "Down": 0.2151,
+    "Neutral": 0.5782,
+    "Up": 0.2066
+   },
+   "val_majority_baseline_acc": 0.5782,
+   "epochs_run": 16,
+   "best_epoch": 11,
+   "val": {
+    "epoch": 11,
+    "val_loss": 0.3318,
+    "accuracy": 0.6084,
+    "macro_f1": 0.4646,
+    "per_class": {
+     "Down": {
+      "precision": 0.486,
+      "recall": 0.2529,
+      "f1": 0.3327,
+      "support": 13375
+     },
+     "Neutral": {
+      "precision": 0.6428,
+      "recall": 0.8719,
+      "f1": 0.74,
+      "support": 35955
+     },
+     "Up": {
+      "precision": 0.4807,
+      "recall": 0.2412,
+      "f1": 0.3212,
+      "support": 12849
+     }
+    },
+    "confusion_matrix": [
+     [
+      3383,
+      8853,
+      1139
+     ],
+     [
+      2397,
+      31349,
+      2209
+     ],
+     [
+      1181,
+      8569,
+      3099
+     ]
+    ],
+    "prediction_distribution": {
+     "Down": 0.112,
+     "Neutral": 0.7844,
+     "Up": 0.1037
+    }
+   },
+   "history": [
+    {
+     "epoch": 1,
+     "train_loss": 0.39008,
+     "train_acc": 0.5512,
+     "val_loss": 0.3367,
+     "val_acc": 0.6023,
+     "val_macro_f1": 0.4522,
+     "seconds": 342.9
+    },
+    {
+     "epoch": 2,
+     "train_loss": 0.36039,
+     "train_acc": 0.5711,
+     "val_loss": 0.33396,
+     "val_acc": 0.6065,
+     "val_macro_f1": 0.4674,
+     "seconds": 337.3
+    },
+    {
+     "epoch": 3,
+     "train_loss": 0.35876,
+     "train_acc": 0.574,
+     "val_loss": 0.33405,
+     "val_acc": 0.6073,
+     "val_macro_f1": 0.4788,
+     "seconds": 330.6
+    },
+    {
+     "epoch": 4,
+     "train_loss": 0.35785,
+     "train_acc": 0.5747,
+     "val_loss": 0.33798,
+     "val_acc": 0.6071,
+     "val_macro_f1": 0.4583,
+     "seconds": 363.5
+    },
+    {
+     "epoch": 5,
+     "train_loss": 0.35704,
+     "train_acc": 0.5762,
+     "val_loss": 0.33309,
+     "val_acc": 0.6095,
+     "val_macro_f1": 0.5073,
+     "seconds": 363.0
+    },
+    {
+     "epoch": 6,
+     "train_loss": 0.35639,
+     "train_acc": 0.5777,
+     "val_loss": 0.33404,
+     "val_acc": 0.6084,
+     "val_macro_f1": 0.5136,
+     "seconds": 314.1
+    },
+    {
+     "epoch": 7,
+     "train_loss": 0.35576,
+     "train_acc": 0.5782,
+     "val_loss": 0.33232,
+     "val_acc": 0.6096,
+     "val_macro_f1": 0.497,
+     "seconds": 282.0
+    },
+    {
+     "epoch": 8,
+     "train_loss": 0.3555,
+     "train_acc": 0.5786,
+     "val_loss": 0.34062,
+     "val_acc": 0.6055,
+     "val_macro_f1": 0.5235,
+     "seconds": 328.5
+    },
+    {
+     "epoch": 9,
+     "train_loss": 0.35493,
+     "train_acc": 0.5789,
+     "val_loss": 0.33481,
+     "val_acc": 0.6076,
+     "val_macro_f1": 0.4557,
+     "seconds": 324.6
+    },
+    {
+     "epoch": 10,
+     "train_loss": 0.35448,
+     "train_acc": 0.5792,
+     "val_loss": 0.33295,
+     "val_acc": 0.6066,
+     "val_macro_f1": 0.4445,
+     "seconds": 315.9
+    },
+    {
+     "epoch": 11,
+     "train_loss": 0.35412,
+     "train_acc": 0.58,
+     "val_loss": 0.3318,
+     "val_acc": 0.6084,
+     "val_macro_f1": 0.4646,
+     "seconds": 308.1
+    },
+    {
+     "epoch": 12,
+     "train_loss": 0.35367,
+     "train_acc": 0.5801,
+     "val_loss": 0.3344,
+     "val_acc": 0.6093,
+     "val_macro_f1": 0.4953,
+     "seconds": 289.2
+    },
+    {
+     "epoch": 13,
+     "train_loss": 0.35347,
+     "train_acc": 0.5804,
+     "val_loss": 0.33535,
+     "val_acc": 0.6077,
+     "val_macro_f1": 0.5299,
+     "seconds": 300.9
+    },
+    {
+     "epoch": 14,
+     "train_loss": 0.35305,
+     "train_acc": 0.5806,
+     "val_loss": 0.33906,
+     "val_acc": 0.6061,
+     "val_macro_f1": 0.5333,
+     "seconds": 396.1
+    },
+    {
+     "epoch": 15,
+     "train_loss": 0.35275,
+     "train_acc": 0.5811,
+     "val_loss": 0.33488,
+     "val_acc": 0.6088,
+     "val_macro_f1": 0.494,
+     "seconds": 668.7
+    },
+    {
+     "epoch": 16,
+     "train_loss": 0.35241,
+     "train_acc": 0.5818,
+     "val_loss": 0.33351,
+     "val_acc": 0.6099,
+     "val_macro_f1": 0.4881,
+     "seconds": 684.7
+    }
+   ],
+   "train_minutes": 99.2,
+   "max_batches": null
+  }
+ },
+ "dataset": "l2_clean.csv",
+ "dataset_rows": 3730870,
+ "n_windows": 373076,
+ "protocol": {
+  "cv": "TimeSeriesSplit(n_splits=5) over windows",
+  "window": 100,
+  "stride": 10,
+  "label": "triple barrier, horizon 10, threshold = 1 sigma of 1-step returns over 100 rows",
+  "scaler": "z-score fitted per fold on that fold's training rows only",
+  "loss": "focal (gamma=2)",
+  "optimizer": "Adam lr=0.001",
+  "batch_size": 128,
+  "max_epochs": 20,
+  "early_stopping": "val loss, patience 5",
+  "checkpoint": "epoch with lowest val loss; metrics below are for that epoch",
+  "seed": 42,
+  "device": "cpu",
+  "torch_threads": 12
+ },
+ "served": {
+  "fold": 5,
+  "checkpoint": "best_deeplob_fold5.pth",
+  "scaler": "scaler_params.json (copy of scaler_params_fold5.json)",
+  "reason": "highest validation macro-F1 of the folds in metrics.json",
+  "updated": "2026-12-15T20:04:14+00:00"
+ }
+}
