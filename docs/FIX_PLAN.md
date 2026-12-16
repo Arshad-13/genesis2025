@@ -337,3 +337,12 @@ predictions, replay analytics and strategy P&L are not meaningful.
     message says REPLAY. `npm run lint` uses `--max-warnings 0`, so CI fails on new warnings. Not yet checked in a browser.
 - [x] ~~**P7-8 The knowledge graph is stale.** `graphify-out/` still points at the old paths. Regenerate it (`/graphify . --update`).~~
   - ✅ **Done 2026-12-16:** `graphify update . --force` (code AST re-extraction, no LLM): 979 → 2,518 nodes, 617 of them under `backend/app/`; none from `.claude/` worktrees (ignored via `.gitignore`). The semantic/doc layer was not re-run; use `/graphify --update` in an assistant for that.
+- [x] ~~**P7-12 Browser smoke test (first time the UI was driven).** Headless Chromium against the Docker backend and the Vite
+  dev server, logged in as a fresh user, every page visited.~~
+  - ✅ **Done 2026-12-16:** every page renders with no failed requests. Pages load lazily (P7-1), WebSocket URLs come from
+    `BACKEND_WS` (P7-2), the hooks changes (P7-11) don't reconnect or error, the VPIN panel shows "n/a" (P2-11), and the
+    Strategy Arena toggle enables mean reversion on the backend (P6-4). Fixed what it found (`397c564`): the toggle button
+    kept showing ACTIVATE until the next strategy update (now updates on click); `ControlsBar` fetched replay metadata
+    before the WebSocket had created the session, got a 404 and never retried, so the seek bar had no range on a fresh
+    session (now retries for 10 s); four components used styled-jsx `<style jsx>`, which isn't installed (React warned;
+    now plain `<style>`, same global CSS); "Order Book Imsbalance" typo.
