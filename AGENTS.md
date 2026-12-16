@@ -9,7 +9,7 @@ strategies, detects manipulation patterns and streams everything to a React dash
 ## Architecture
 ```
 Binance WS → market_ingestor (gRPC :6000) ─┐
-TimescaleDB (:5433) ←→ backend (FastAPI :8000) ←→ cpp_engine (gRPC :50051, Python fallback after 5 failures)
+TimescaleDB (:5433) ←→ backend (FastAPI :8000) ←→ cpp_engine (gRPC :50051, optional; off by default, Python engine used)
                          └─ REST + WS /ws/{session_id} → frontend (React + Vite :5173)
 ```
 Per-session pipeline in `backend/app/services/pipeline.py`: feeder → `raw_snapshot_queue` → analytics worker
@@ -66,7 +66,7 @@ Full docs: `docs/README.md` (architecture, guides, API, configuration, data mode
 ## Docker
 ```bash
 cd backend
-docker compose up -d --build   # timescaledb :5433, cpp-analytics :50051, market-ingestor :6000, backend :8000
+docker compose up -d --build   # timescaledb :5433, market-ingestor :6000, backend :8000 (--profile cpp adds cpp-analytics :50051)
 docker compose ps
 docker compose logs -f backend
 ```

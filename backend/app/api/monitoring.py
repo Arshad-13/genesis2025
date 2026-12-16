@@ -244,7 +244,11 @@ def switch_engine(target_engine: str):
 
 @router.post("/engine/benchmark")
 def run_benchmark():
-    """Run comprehensive benchmark comparing both engines (on throwaway engine state)."""
+    """Time the full Python engine against the C++ core alone, on a synthetic snapshot (throwaway state).
+
+    Not an end-to-end comparison: on the C++ path the Python extended analytics still run after the
+    gRPC call. For that, use backend/scripts/benchmark/engine_end_to_end.py (FIX_PLAN P2-10).
+    """
     if runtime.engine_mode != "cpp" or runtime.cpp_client is None:
         return {"status": "error", "message": "C++ engine not available for benchmarking"}
     # Never touch a session's state: a fresh Python engine and a one-off C++ key

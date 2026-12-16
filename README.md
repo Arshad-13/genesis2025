@@ -34,7 +34,7 @@ predicts short-term price direction with a DeepLOB network and runs four paper-t
 ```
 Binance WS ─▶ market-ingestor (gRPC :6000) ─┐
                                             ▼
-TimescaleDB :5433 ◀──▶ backend (FastAPI :8000) ◀──▶ cpp-analytics (gRPC :50051)
+TimescaleDB :5433 ◀──▶ backend (FastAPI :8000) ◀──▶ cpp-analytics (gRPC :50051, optional)
                                             │ REST + WebSocket
                                             ▼
                                   frontend (React + Vite :5173)
