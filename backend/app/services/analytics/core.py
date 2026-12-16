@@ -1,7 +1,9 @@
 """Python analytics engine: microstructure features (OFI, OBI, microprice, VPIN, volatility), regime clustering and anomaly detectors. Also the always-available fallback for the C++ engine."""
+import math
 import numpy as np
 from datetime import datetime, timedelta
 from sklearn.cluster import KMeans
+from threadpoolctl import threadpool_limits
 from collections import deque, defaultdict
 from typing import Dict, List, Tuple, Optional
 import threading
@@ -286,9 +288,9 @@ class DataValidator:
             if value is None:
                 return False
             if isinstance(value, (int, float)):
-                return not (np.isnan(value) or np.isinf(value))
+                return math.isfinite(value)  # np.isnan/np.isinf on a Python scalar cost ~10x more (P2-12)
             return False
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
     
     @staticmethod
@@ -612,6 +614,35 @@ class MarketSimulator:
 # Change them in both places; backend/tests/test_engine_parity.py checks they agree.
 OFI_SCALE = 500.0          # ofi = clip(raw Cont OFI / OFI_SCALE, -1, 1)
 OBI_LEVELS = 5             # obi = level-weighted (bid - ask) / total over the top OBI_LEVELS levels
+class _RollingWindow:
+    """The last ``size`` floats, readable as a contiguous, oldest-first numpy view (FIX_PLAN P2-12).
+
+    Every value is written twice (at ``i`` and ``i + size``), so the current window is always one slice of the
+    buffer. ``np.std`` over ``last(k)`` sees the same values in the same order as over ``list(deque)[-k:]``,
+    so results are identical, without copying the deque on every snapshot.
+    """
+
+    def __init__(self, size: int):
+        self.size = size
+        self._buf = np.empty(2 * size, dtype=np.float64)
+        self._pos = 0
+        self._n = 0
+
+    def append(self, value: float) -> None:
+        self._buf[self._pos] = value
+        self._buf[self._pos + self.size] = value
+        self._pos = (self._pos + 1) % self.size
+        self._n = min(self._n + 1, self.size)
+
+    def __len__(self) -> int:
+        return self._n
+
+    def last(self, k: int) -> np.ndarray:
+        """The newest ``min(k, len)`` values, oldest first (a view: don't keep it across appends)."""
+        end = self._pos + self.size if self._n == self.size else self._pos
+        return self._buf[end - min(k, self._n):end]
+
+
 VOLATILITY_WINDOW = 20     # mid prices in the short realised-volatility window (regime feature)
 GAP_VOLUME_THRESHOLD = 50  # a level with less volume than this is a liquidity gap
 
@@ -721,7 +752,7 @@ class AnalyticsEngine:
         self.trade_metrics_history = deque(maxlen=1000)  # Store trade metrics
 
         # Realised volatility windows and EWMA-GARCH(1,1) state
-        self._returns_history = deque(maxlen=3000)
+        self._returns_history = _RollingWindow(3000)
         self._last_mid_price = None
         self._garch_variance = 1e-5
     
@@ -750,8 +781,12 @@ class AnalyticsEngine:
         # 1. Quote Stuffing Detection
         self.order_event_timestamps.append(current_time)
         one_sec_ago = current_time - timedelta(seconds=1)
-        recent_updates = [t for t in self.order_event_timestamps if t > one_sec_ago]
-        update_rate = len(recent_updates)
+        # Timestamps are appended in time order: count back from the newest instead of scanning all 1,000 (P2-12)
+        update_rate = 0
+        for t in reversed(self.order_event_timestamps):
+            if t <= one_sec_ago:
+                break
+            update_rate += 1
         self.quote_update_rate.append(update_rate)
         
         avg_update_rate = np.mean(list(self.quote_update_rate)) if len(self.quote_update_rate) > 0 else 0
@@ -925,7 +960,11 @@ class AnalyticsEngine:
             
             # Create a new model instance for training
             new_kmeans = KMeans(n_clusters=4, random_state=42, n_init=10)
-            new_kmeans.fit(feature_data)
+            # One OpenMP thread (FIX_PLAN P2-12): on 600 x 4 points sklearn's default (every core) spends
+            # its time on thread start-up; one thread is ~10x faster with the same centres (to 1 ulp).
+            # omp_set_num_threads applies to the calling thread only, so other threads are unaffected.
+            with threadpool_limits(limits=1, user_api="openmp"):
+                new_kmeans.fit(feature_data)
             
             # Calculate cluster mapping
             centers = new_kmeans.cluster_centers_
@@ -936,6 +975,7 @@ class AnalyticsEngine:
             # Atomically update the model
             with self.training_lock:
                 self.kmeans = new_kmeans
+                self._kmeans_centers = np.ascontiguousarray(new_kmeans.cluster_centers_, dtype=np.float64)
                 self.cluster_map = new_cluster_map
                 self.is_fitted = True
                 self.last_train_time = datetime.now()
@@ -1080,7 +1120,8 @@ class AnalyticsEngine:
         self.history.append(mid_price)
         volatility = 0.0
         if len(self.history) >= VOLATILITY_WINDOW:
-            prices = np.array(list(self.history)[-VOLATILITY_WINDOW:])
+            hist = self.history  # deque: index from the right instead of copying all 600 entries
+            prices = np.array([hist[i] for i in range(-VOLATILITY_WINDOW, 0)])
             log_returns = np.diff(np.log(prices))
             volatility = float(np.std(log_returns) * 1000)
 
@@ -1305,7 +1346,10 @@ class AnalyticsEngine:
             if self.is_fitted:
                 with self.training_lock:
                     try:
-                        raw_cluster = self.kmeans.predict([feature_vector])[0]
+                        # Nearest centre, as KMeans.predict computes it, without sklearn's per-call
+                        # input validation (~0.1 ms per snapshot; FIX_PLAN P2-12)
+                        d = self._kmeans_centers - np.asarray(feature_vector, dtype=np.float64)
+                        raw_cluster = int(np.argmin(np.einsum("ij,ij->i", d, d)))
                         regime = self.cluster_map.get(raw_cluster, 0)
                     except Exception:
                         # If prediction fails, default to regime 0
@@ -1478,11 +1522,11 @@ class AnalyticsEngine:
         vol_60 = 0.0
         vol_300 = 0.0
         if len(self._returns_history) >= 10:
-            vol_10 = float(np.std(list(self._returns_history)[-100:]) * 1000)
+            vol_10 = float(np.std(self._returns_history.last(100)) * 1000)
         if len(self._returns_history) >= 60:
-            vol_60 = float(np.std(list(self._returns_history)[-600:]) * 1000)
+            vol_60 = float(np.std(self._returns_history.last(600)) * 1000)
         if len(self._returns_history) >= 300:
-            vol_300 = float(np.std(list(self._returns_history)[-3000:]) * 1000)
+            vol_300 = float(np.std(self._returns_history.last(3000)) * 1000)
 
         garch_forecast = float(np.sqrt(self._garch_variance) * 1000)
 

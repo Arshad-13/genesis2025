@@ -27,7 +27,7 @@ RUN protoc -I proto \
     --plugin=protoc-gen-grpc=/usr/bin/grpc_cpp_plugin \
     proto/analytics.proto
 
-RUN cmake -S . -B build && \
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && \
     cmake --build build
 
 EXPOSE 50051

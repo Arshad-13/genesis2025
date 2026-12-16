@@ -146,6 +146,15 @@ predictions, replay analytics and strategy P&L are not meaningful.
      compose limit if the service stays.
   Context: DeepLOB inference is ~7 ms per snapshot, ~20× the whole analytics path, so none of this changes end-to-end latency
   much; it matters for running many sessions per backend.
+  - 🟡 **Steps 1 and 4 done 2026-12-16** (branch `perf/analytics-engine`): `process_snapshot` 0.47 → 0.22 ms mean on this
+    machine (6,000 replay rows, real clock), and the background KMeans refit 66 → 6.6 ms (single OpenMP thread; sklearn
+    spread a 600 × 4 fit over 32 threads). Changes: refit under `threadpool_limits(1, "openmp")`; nearest-centre regime lookup
+    in numpy instead of `KMeans.predict`; returns history in a contiguous ring buffer (`_RollingWindow`) instead of copying a
+    3,000-entry deque three times per snapshot; the 20-price volatility window read from the deque's end; `math.isfinite` in
+    the validator; the quote-rate count stops at the first timestamp older than 1 s. Outputs are unchanged:
+    `scripts/benchmark/engine_golden.py compare` (deterministic clock, synchronous refit) matches the pre-change reference on
+    all 6,000 snapshots; C++ parity 8/8. C++ image built with `CMAKE_BUILD_TYPE=Release`. Steps 2–3 not started: the whole
+    Python path is now 0.22 ms against ~7 ms of DeepLOB inference per snapshot.
 
 ---
 

@@ -15,6 +15,7 @@ python-multipart==0.0.21
 numpy==2.4.0
 pandas==2.3.3
 scikit-learn==1.8.0
+threadpoolctl==3.6.0     # imported directly by the analytics engine (single-thread KMeans fit)
 
 # gRPC (stubs in app/grpc_stubs were generated with grpcio-tools 1.76.0 / protobuf 6.31.1;
 # the runtime must be at least those versions)
