@@ -207,10 +207,14 @@ predictions, replay analytics and strategy P&L are not meaningful.
   slices `[-limit:]`, and `[-0:]` is everything. `tests/test_integration.py::test_alert_history_respects_limit` fails whenever the
   engine has alerts. Fix: return `[]` for `limit <= 0`.
   - ✅ **Done 2026-12-15:** fixed on the Phase 2 branch: `AlertManager.get_alert_history` returns `[]` for `limit <= 0`.
-- [ ] **P4-24 Backend tests reach a local database.** `tests/conftest.py` sets `DB_HOST=""`, but asyncpg then falls back to
+- [x] ~~**P4-24 Backend tests reach a local database.** `tests/conftest.py` sets `DB_HOST=""`, but asyncpg then falls back to~~
   localhost, so when a TimescaleDB listens on 5433 the replay sessions started by the WebSocket tests stream real data. Results then
   depend on the machine (P4-23 fails in about 3 of 4 runs on the baseline too) and those sessions stay `PLAYING` across tests.
   Fix: point the tests at an unreachable host or stub the pool, and clean up sessions after each `TestClient`.
+  - ✅ **Done 2026-12-16:** `tests/conftest.py` points the DB and the market ingestor at `127.0.0.1:9` (closed) with one DB
+    attempt and no backoff, and an autouse fixture empties `session_manager.sessions` after every test.
+    `tests/requires_services/conftest.py` removes those overrides for the tests that need real services.
+    208 passed / 5 skipped in 4 of 4 runs with TimescaleDB running locally, about 45 s.
 
 ---
 

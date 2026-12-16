@@ -5,11 +5,27 @@ from pathlib import Path
 os.environ["TEST_AUTH_BYPASS"] = "true"
 os.environ["SECRET_KEY"] = "0123456789abcdef0123456789abcdef"
 os.environ["DATABASE_URL"] = ""
-os.environ["DB_HOST"] = ""
+# Never reach real services from the unit suite (FIX_PLAN P4-24). An empty DB_HOST made asyncpg fall back to
+# localhost, so a local TimescaleDB on 5433 (or a running market ingestor on 6000) changed test results.
+# Port 9 (discard) is closed on dev machines and CI. One DB attempt, no backoff: Windows takes ~2 s to refuse a
+# connection, and the default 3 retries with backoff made the suite ~2.5x slower. tests/requires_services undoes this.
+_UNREACHABLE = {
+    "DB_HOST": "127.0.0.1", "DB_PORT": "9", "DB_MAX_RETRIES": "1", "DB_RETRY_DELAY": "0",
+    "MARKET_INGESTOR_HOST": "127.0.0.1", "MARKET_INGESTOR_PORT": "9",
+}
+os.environ.update(_UNREACHABLE)
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _drop_sessions_after_test():
+    """Sessions created through one TestClient must not leak into the next test (FIX_PLAN P4-24)."""
+    yield
+    from app.state import session_manager
+    session_manager.sessions.clear()
 
 
 @pytest.fixture
