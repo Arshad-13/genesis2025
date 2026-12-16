@@ -26,7 +26,7 @@ All configuration comes from environment variables. The backend loads `backend/.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `USE_CPP_ENGINE` | `false` | `true` sends the core analytics to the C++ service (`docker compose --profile cpp`). Measured ~60% slower end to end (FIX_PLAN P2-10) |
+| `USE_CPP_ENGINE` | `false` | `true` sends the core analytics to the C++ service (`docker compose --profile cpp`). Measured ~2× slower end to end (FIX_PLAN P2-10) |
 | `CPP_ENGINE_HOST` / `CPP_ENGINE_PORT` | `localhost` / `50051` | `cpp-analytics` in Docker |
 | `MARKET_INGESTOR_HOST` / `MARKET_INGESTOR_PORT` | `localhost` / `6000` | `market-ingestor` in Docker |
 | `FRONTEND_URL` | `http://localhost:5173` | Added to the CORS and WebSocket-Origin allow-list (with `localhost:5173` and `127.0.0.1:5173`) |

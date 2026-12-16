@@ -32,7 +32,7 @@ ML_DIR_CANDIDATES = [REPO_ROOT / "ml", BACKEND_DIR / "ml"]
 # --------------------------------------------------
 # Services
 # --------------------------------------------------
-# Off by default (FIX_PLAN P2-10): end to end the C++ path is ~60% slower than pure Python, because the gRPC
+# Off by default (FIX_PLAN P2-10): end to end the C++ path is ~2x slower than pure Python, because the gRPC
 # round trip costs more than the core it replaces. See backend/scripts/benchmark/engine_end_to_end.py.
 USE_CPP_ENGINE = os.getenv("USE_CPP_ENGINE", "false").lower() == "true"
 CPP_ENGINE_HOST = os.getenv("CPP_ENGINE_HOST", "localhost")
