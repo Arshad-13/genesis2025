@@ -80,3 +80,14 @@ ALERT_COOLDOWN_SECONDS = float(os.getenv("ALERT_COOLDOWN_SECONDS", "30"))
 # DeepLOB forward/backward) off the event loop. Each session still processes its
 # snapshots one at a time, in order (FIX_PLAN P4-2).
 ANALYTICS_WORKERS = max(1, int(os.getenv("ANALYTICS_WORKERS", "4")))
+
+# --------------------------------------------------
+# DeepLOB inference
+# --------------------------------------------------
+# torch intra-op threads for inference (0 = torch's default, one per core it can see). DeepLOB is small:
+# 2 threads is ~as fast as any count, and torch's default ignores Docker CPU limits, so in the 2-CPU
+# backend container it oversubscribed and averaged ~49 ms per prediction instead of ~1 ms (FIX_PLAN P7-13).
+INFERENCE_THREADS = max(0, int(os.getenv("INFERENCE_THREADS", "2")))
+# Saliency (the Microstructure Lab's "top features") needs a backward pass that costs ~2x the forward pass.
+# Compute it at most this often per session; predictions in between reuse the last top features.
+SALIENCY_INTERVAL_SECONDS = max(0.0, float(os.getenv("SALIENCY_INTERVAL_SECONDS", "1.0")))
