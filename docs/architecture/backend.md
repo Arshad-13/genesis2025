@@ -125,7 +125,9 @@ thread every 10 s once it has 50 snapshots.
 
 `PortfolioEngine` (`app/services/strategy.py`) runs four strategies on every snapshot that has a model prediction:
 momentum (OFI), mean reversion, spoofing counter-trade and market making. Each has its own config (`/strategy/{id}/config`;
-saved profiles override the defaults). Stopping a strategy writes a CSV trade report to `REPORTS_DIR`.
+saved profiles override the defaults). Starting the portfolio starts only strategies whose `enabled` is true; mean reversion
+is off by default (FIX_PLAN P6-4). The Strategy Arena's per-strategy ACTIVATE button sends `{"is_active": bool}`, which sets
+`enabled` and starts or stops that strategy (it used to be stored in the config and change nothing). Stopping a strategy writes a CSV trade report to `REPORTS_DIR`.
 PnL is net of fees: `taker_fee_pct` (0.05%) on orders that cross the spread and on risk exits, `maker_fee_pct` (0.02%) on
 passive market-making fills (FIX_PLAN P6-3). These are assumed base-tier perpetual-futures rates, not checked against an
 exchange; set both to 0 for gross PnL. `/strategy` updates carry `realized` (net), `gross_realized` and `fees`, and trade
@@ -135,7 +137,7 @@ everything at −$50 realized, which fees alone reach after a few round trips at
 | Strategy | Enters | Exits |
 |---|---|---|
 | Momentum | `ofi` beyond ±`ofi_threshold` **and** model P(up)/P(down) > `confidence_threshold`; takes the ask/bid | OFI flips past the threshold or the opposite probability > `exit_confidence` |
-| Mean reversion | mid-price z-score (last 100 snapshots) beyond ±`z_score_threshold` with `vpin` < `vpin_max` | z-score back to 0 |
+| Mean reversion (off by default) | mid-price z-score over the last `mr_window` snapshots beyond ±`z_score_threshold` with `vpin` < `vpin_max`; takes the ask/bid | z-score back to 0 |
 | Spoofing counter | `spoofing_risk` (0–1) > `spoof_threshold`: always sells (fades the bid) | risk < 0.4 × threshold |
 | Market making | one passive quote at the touch, on the side the model leans to | passive exit quote one spread away |
 
@@ -157,7 +159,7 @@ UTC, Python engine and the served DeepLOB). Entry thresholds sit near the 98th�
 | `confidence_threshold` | 0.42 | P(up) 90th pct 0.42, median 0.26 | 0.15 (passed 75% of the time) |
 | `exit_confidence` | 0.45 | P(down) 95th pct 0.46 | 0.3, hard-coded |
 | `spoof_threshold` | 0.3 | 99th pct 0.30, 99.9th 0.45 | 0.6 (never reached) |
-| `z_score_threshold` | 2.5 | \|z\| > 2.5 on 7.5% of snapshots | 2.0 (16%) |
+| `mr_window` / `z_score_threshold` | 1200 / 3.0 | least-bad of windows 100–2400 and z 2.0–3.0 on both slices (P6-4); none profitable after fees | 100 / 2.0 |
 | `stop_loss_pct` / `take_profit_pct` | 0.10% / 0.15% | 3-minute \|return\| 90th pct 0.14%, 99th 0.21% | 1.5% / 3% (never reached) |
 | `vpin_max` | 0.7 | VPIN is 0 (`vpin_available` false) on the replay and the live depth feed: it needs trade prints, which neither has | unchanged |
 
@@ -175,11 +177,16 @@ After the default fees (≈ $10 per taker round trip at 0.5 BTC, ≈ $4 maker) e
 momentum −$708, mean reversion −$1,863, spoofing counter −$1,226, market making −$1,950. Momentum's gross edge
 (≈ $1.60 per trade) is far below its costs. `backtest.py --no-fees` prints the gross figures.
 
+**Mean reversion (FIX_PLAN P6-4).** A sweep of `mr_window` 100/400/1200/2400 snapshots and `z_score_threshold` 2.0/2.5/3.0
+lost after fees in all 24 combinations on both slices. A longer window cut the losses: 1200/3.0 lost $166 and $126 net
+on 18 and 13 round trips, against −$1,384 / −$1,494 at 100/3.0. Without fees no setting was positive on both slices.
+It stays available, with those defaults, for anyone who enables it.
+
 ## Tests
 
 ```bash
 cd backend
-python -m pytest                           # unit + API tests (~110), no services needed
+python -m pytest                           # unit + API tests (~250), no services needed
 python -m pytest tests/requires_services   # needs TimescaleDB / ingestor / running backend
 ```
 

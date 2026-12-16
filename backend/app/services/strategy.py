@@ -49,7 +49,9 @@ class BaseStrategy:
 
             # Specific parameters
             "ofi_threshold": 0.13,        # |OFI| 98th pct; the old 0.3 was never reached (max seen 0.17)
-            "z_score_threshold": 2.5,     # |z| > 2.5 on 7.5% of snapshots (2.0: 16%)
+            "enabled": True,              # PortfolioEngine.start() starts only enabled strategies
+            "mr_window": 1200,            # mean reversion: snapshots in the rolling mean/std (~5 min at ~4/s; P6-4)
+            "z_score_threshold": 3.0,     # mean reversion entry |z| (P6-4 sweep: least-bad of 2.0/2.5/3.0)
             "vpin_max": 0.7,              # VPIN needs trade prints; the L2 replay has none, so it reads 0
             "spoof_threshold": 0.3,       # spoofing_risk (0-1, FIX_PLAN P2-1) 99th pct; old 0.6 never reached
             "quote_timeout_seconds": 5.0, # market making: cancel or give up on a passive quote after this
@@ -215,7 +217,10 @@ class MomentumBreakoutStrategy(BaseStrategy):
 class MeanReversionStrategy(BaseStrategy):
     def __init__(self):
         super().__init__("Mean Reversion")
-        self.prices = deque(maxlen=100)
+        # Off by default (FIX_PLAN P6-4): no window (100-2400 snapshots) or z threshold (2-3) was
+        # profitable after taker fees on either measured 2-hour slice. Enable it from the Strategy Arena.
+        self.config["enabled"] = False
+        self.prices = deque(maxlen=int(self.config["mr_window"]))
 
     def process_signal(self, prediction, snapshot):
         best_bid = snapshot['bids'][0][0] if snapshot['bids'] else 0.0
@@ -223,8 +228,11 @@ class MeanReversionStrategy(BaseStrategy):
         mid_price = snapshot.get('mid_price', (best_bid + best_ask) / 2)
         timestamp = snapshot.get('timestamp')
         
+        window = int(self.config["mr_window"])
+        if self.prices.maxlen != window:  # changed via set_config
+            self.prices = deque(self.prices, maxlen=window)
         self.prices.append(mid_price)
-        
+
         risk_trade = self.check_risk(mid_price, timestamp)
         if risk_trade:
             return risk_trade
@@ -398,7 +406,8 @@ class PortfolioEngine:
     def start(self):
         self.is_active = True
         for s in self.strategies.values():
-            s.start()
+            if s.config.get("enabled", True):
+                s.start()
         logger.info("Portfolio Engine STARTED")
 
     def stop(self):
@@ -418,9 +427,22 @@ class PortfolioEngine:
         logger.info("Portfolio Engine RESET")
 
     def set_config(self, strategy_key: str, params: dict):
-        if strategy_key in self.strategies:
-            self.strategies[strategy_key].config.update(params)
-            logger.info(f"Updated config for {strategy_key}: {params}")
+        if strategy_key not in self.strategies:
+            return
+        strat = self.strategies[strategy_key]
+        params = dict(params)
+        # The Strategy Arena's per-strategy toggle sends {"is_active": bool}. It used to land in the
+        # config dict and change nothing; it now enables and starts (or disables and stops) the strategy.
+        if "is_active" in params:
+            params["enabled"] = bool(params.pop("is_active"))
+        strat.config.update(params)
+        if "enabled" in params:
+            if strat.config["enabled"] and not self.circuit_breaker_tripped:
+                strat.start()
+            elif not strat.config["enabled"]:
+                strat.stop()
+                strat.cancel_orders()
+        logger.info(f"Updated config for {strategy_key}: {params}")
 
     def process_signal(self, prediction, snapshot):
         if self.circuit_breaker_tripped:

@@ -1,10 +1,11 @@
-"""Paper-trading strategies: passive-fill market making (FIX_PLAN P6-1) and re-tuned thresholds (P6-2)."""
+"""Paper-trading strategies: passive-fill market making (FIX_PLAN P6-1), re-tuned thresholds (P6-2), enable/disable (P6-4)."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.services.strategy import (
     MarketMakingStrategy,
+    MeanReversionStrategy,
     MomentumBreakoutStrategy,
     PortfolioEngine,
     SpoofingCounterStrategy,
@@ -205,3 +206,39 @@ class TestFees:
         s.process_signal({"up": 0.45, "neutral": 0.4, "down": 0.15}, snap(20000.0, 20000.1, 0, ofi=0.15))
         s.reset()
         assert s.fees == 0 and s.gross_pnl == 0 and s.entry_fee == 0
+
+
+class TestEnableDisable:
+    """FIX_PLAN P6-4: mean reversion is off by default; the per-strategy toggle really starts/stops."""
+
+    def test_portfolio_start_skips_mean_reversion(self):
+        engine = PortfolioEngine()
+        engine.start()
+        assert not engine.strategies["mean_reversion"].is_active
+        assert all(s.is_active for k, s in engine.strategies.items() if k != "mean_reversion")
+
+    def test_arena_toggle_starts_and_stops_a_strategy(self):
+        engine = PortfolioEngine()
+        engine.set_config("mean_reversion", {"is_active": True})
+        mr = engine.strategies["mean_reversion"]
+        assert mr.is_active and mr.config["enabled"] is True and "is_active" not in mr.config
+        engine.set_config("momentum", {"is_active": False})
+        engine.start()
+        assert mr.is_active and not engine.strategies["momentum"].is_active
+
+    def test_disabling_market_making_pulls_its_quote(self):
+        engine = PortfolioEngine()
+        engine.start()
+        mm = engine.strategies["market_making"]
+        mm.process_signal(LEAN_UP, snap(20000.0, 20000.1))
+        assert mm.order is not None
+        engine.set_config("market_making", {"enabled": False})
+        assert mm.order is None and not mm.is_active
+
+    def test_window_change_keeps_recent_prices(self):
+        mr = active(MeanReversionStrategy())
+        for i in range(30):
+            mr.process_signal(NEUTRAL, snap(20000.0, 20000.1, i))
+        mr.config["mr_window"] = 10
+        mr.process_signal(NEUTRAL, snap(20000.0, 20000.1, 31))
+        assert mr.prices.maxlen == 10 and len(mr.prices) == 10
