@@ -105,5 +105,6 @@ as user `0`. `SECRET_KEY` must be set; the app won't start with a missing or pla
 ## Known limitations
 
 See [FIX_PLAN.md](../FIX_PLAN.md). Read these before relying on any output:
-- The training data and the replay database have scrambled price and volume columns (Phase 1).
+- DeepLOB predictions are a weak signal: 61.3% validation accuracy vs 57.8% for always predicting "neutral"
+  ([ml/README.md](../../ml/README.md)). The scrambled dataset columns were repaired and the model retrained in December 2026 (Phase 1).
 - The C++ engine is slower than the Python engine end to end on Docker Desktop (P2-10).

@@ -31,8 +31,8 @@ npm install
 npm run dev                         # http://localhost:5173
 ```
 
-> ⚠️ The DeepLOB checkpoints in `ml/checkpoints/` were trained on the old, mislabelled data, so model predictions aren't
-> meaningful until the model is retrained (FIX_PLAN P1-4). Replay data and analytics are correct.
+> ⚠️ The DeepLOB model was retrained on the repaired data on 2026-12-16, but treat its predictions as a weak signal, not a
+> forecast: 61.3% validation accuracy vs 57.8% for always predicting "neutral" ([ml/README.md](../../ml/README.md)).
 
 Then open http://localhost:5173, register an account and go to the Dashboard.
 
