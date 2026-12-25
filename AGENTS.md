@@ -4,7 +4,8 @@ in a C++ engine with a Python fallback, runs a DeepLOB model for 3-class price-d
 strategies, detects manipulation patterns and streams everything to a React dashboard over WebSocket.
 
 **Before you trust any number the system produces, read `docs/FIX_PLAN.md`.** The dataset and DB were repaired on
-2026-12-15, but the DeepLOB checkpoints were trained on the old scrambled data until retrained (P1-4).
+2026-12-15, and DeepLOB was retrained on the repaired data on 2026-12-16 (P1-4, P5-2). Treat its predictions as a weak
+signal, not a forecast: served fold 5 has 61.3% validation accuracy vs 57.8% for always "neutral", macro-F1 0.481 (`ml/README.md`).
 
 ## Architecture
 ```

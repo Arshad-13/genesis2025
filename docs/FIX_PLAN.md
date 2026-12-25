@@ -398,3 +398,9 @@ predictions, replay analytics and strategy P&L are not meaningful.
     predictions): mean 6.07 → 2.5–2.8 ms, max 172 → 16–23 ms; 1 and 2 threads are equal there (the remaining ~2 ms is waking
     the idle process). Probabilities are bit-identical across thread counts; the forward-only and saliency paths agree to
     ~3e-8. `scripts/benchmark/inference_bench.py`; test `test_saliency_is_throttled_and_probabilities_match`.
+- [x] ~~**P7-14 The replay timeline showed invented anomalies.** `GET /replay/{session_id}/metadata` returned the first 15 distinct
+  `l2_orderbook` timestamps as `anomaly_markers`, and `ControlsBar` drew them as red "Anomaly Event" marks.~~
+  - ✅ **Done 2026-12-26:** markers are the snapshot times of the alerts in the session's own `AlertManager` history (DB replay
+    only; empty until something is detected). `ControlsBar` polls the new `GET /replay/{session_id}/anomaly-markers` every 5 s,
+    because metadata is fetched once, before anything has been detected. Limit: the latest 1000 alerts per session.
+    Test: `tests/test_replay_anomaly_markers.py`. Not yet checked in a browser.

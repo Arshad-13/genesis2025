@@ -51,7 +51,8 @@ Source: `backend/app/api/replay.py`
 | Method | Path | Description |
 |---|---|---|
 | POST | `/replay/{session_id}/goback/{seconds}` | Rewind a session's replay by N seconds |
-| GET | `/replay/{session_id}/metadata` | Return dataset bounds (row count, min/max ts) and timeline markers for the replay scrubber |
+| GET | `/replay/{session_id}/anomaly-markers` | Return the times of anomalies detected so far in a session's DB replay (cheap to poll: no DB query) |
+| GET | `/replay/{session_id}/metadata` | Return dataset bounds (row count, min/max ts) and detected-anomaly markers for the replay scrubber |
 | POST | `/replay/{session_id}/pause` | Pause DB replay for a session |
 | POST | `/replay/{session_id}/resume` | Resume a paused DB replay |
 | POST | `/replay/{session_id}/seek` | Jump a session's replay cursor to an ISO-8601 timestamp (body: {"timestamp": ...}) |

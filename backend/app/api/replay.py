@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Path
 from app.api.auth import get_current_user_id
 from app.core.db_pool import get_connection, return_connection
 from app.services.session_lifecycle import get_owned_session
+from app.services.sessions import UserSession
 
 router = APIRouter(tags=["Replay"])
 logger = logging.getLogger(__name__)
@@ -79,10 +80,31 @@ async def go_back(session_id: str, seconds: float, user_id: int = Depends(get_cu
         return {"status": "error", "message": "Cannot rewind"}
 
 
+def detected_anomaly_markers(session: UserSession) -> list[str]:
+    """Snapshot times (ISO-8601, ascending, unique) at which this session's engine raised an anomaly.
+
+    Read from the session's own alert history (its latest 1000 alerts), which stores each snapshot's
+    timestamp and is reset on a mode switch. Only DB replay has a place on the timeline: CSV and
+    LIVE snapshots carry wall-clock time. Empty until something is detected.
+    """
+    processor = session.analytics
+    if processor is None or session.mode != "REPLAY" or session.replay_source != "DB":
+        return []
+    alerts = processor.analytics_engine.alert_manager.get_alert_history(limit=1000)
+    return [ts.isoformat() for ts in sorted({a["timestamp"] for a in alerts})]
+
+
+@router.get("/replay/{session_id}/anomaly-markers")
+async def get_anomaly_markers(session_id: str, user_id: int = Depends(get_current_user_id)):
+    """Return the times of anomalies detected so far in a session's DB replay (cheap to poll: no DB query)."""
+    session = get_owned_session(session_id, user_id)
+    return {"status": "success", "anomaly_markers": detected_anomaly_markers(session)}
+
+
 @router.get("/replay/{session_id}/metadata")
 async def get_replay_metadata(session_id: str, user_id: int = Depends(get_current_user_id)):
-    """Return dataset bounds (row count, min/max ts) and timeline markers for the replay scrubber."""
-    get_owned_session(session_id, user_id)
+    """Return dataset bounds (row count, min/max ts) and detected-anomaly markers for the replay scrubber."""
+    session = get_owned_session(session_id, user_id)
     conn = None
     try:
         conn = await get_connection()
@@ -91,16 +113,12 @@ async def get_replay_metadata(session_id: str, user_id: int = Depends(get_curren
         min_ts = row[1].isoformat() if row and row[1] else None
         max_ts = row[2].isoformat() if row and row[2] else None
         
-        # Fetch mock anomaly timestamps for timeline markers
-        anomaly_rows = await conn.fetch("SELECT DISTINCT ts FROM l2_orderbook ORDER BY ts LIMIT 15")
-        anomaly_ts = [r[0].isoformat() for r in anomaly_rows]
-        
         return {
             "status": "success",
             "total_records": total_records,
             "start_time": min_ts,
             "end_time": max_ts,
-            "anomaly_markers": anomaly_ts
+            "anomaly_markers": detected_anomaly_markers(session)
         }
     except Exception as e:
         logger.error(f"Error fetching replay metadata: {e}")
