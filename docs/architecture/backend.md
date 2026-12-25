@@ -14,7 +14,7 @@ backend/
 │   ├── api/                 One APIRouter per area; see docs/reference/api.md
 │   │   ├── auth.py            /auth/*: register, login (sets cookie), logout, me
 │   │   ├── websocket.py       /ws/{session_id}: authenticates the handshake, creates/attaches the caller's session
-│   │   ├── replay.py          /replay/{session_id}/*: start/pause/resume/stop/speed/goback/seek/state/metadata
+│   │   ├── replay.py          /replay/{session_id}/*: start/pause/resume/stop/speed/goback/seek/state/metadata/anomaly-markers
 │   │   ├── sessions.py        /sessions
 │   │   ├── market.py          /mode (per session), /features, /snapshot/latest
 │   │   ├── strategy.py        /strategy/*: start/stop/reset, config, profiles

@@ -14,9 +14,10 @@ predicts short-term price direction with a DeepLOB network and runs four paper-t
 - **Live demo:** [trading-hub.live](https://trading-hub.live) · **Video:** [project demo](https://drive.google.com/file/d/1w-Y3YWwkHVpC5oJTMzkrEGAKoqAre6f8/view?usp=sharing)
 - **Documentation:** [docs/](docs/README.md) · **Known issues and roadmap:** [docs/FIX_PLAN.md](docs/FIX_PLAN.md)
 
-> **Status:** the system runs end to end, and the dataset and replay database were repaired on 2026-12-15. The DeepLOB
-> checkpoints still come from the old, mislabelled data, so treat model predictions as non-meaningful until they're
-> retrained (FIX_PLAN P1-4). Other open issues are in the [fix plan](docs/FIX_PLAN.md).
+> **Status:** the system runs end to end. The dataset and replay database were repaired on 2026-12-15, and the DeepLOB
+> model was retrained on the repaired data on 2026-12-16. It is only a weak signal, not a forecast: the served fold 5
+> scores 61.3% validation accuracy against 57.8% for always predicting "neutral" (macro-F1 0.481), and finds only about a
+> quarter of the real moves ([ml/README.md](ml/README.md)). Other open issues are in the [fix plan](docs/FIX_PLAN.md).
 
 ## Features
 

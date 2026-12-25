@@ -4,6 +4,8 @@ import { Download, SkipBack, FastForward, Pause, Settings, Clock, FileText, File
 import { useAuth } from "../contexts/useAuth";
 import { BACKEND_HTTP } from '../config/environment';
 
+const MARKER_REFRESH_MS = 5000;
+
 export default function ControlsBar({
   onPlay,
   onPause,
@@ -28,6 +30,7 @@ export default function ControlsBar({
   const [isLoading, setIsLoading] = useState(false);
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [metadata, setMetadata] = useState(null);
+  const [anomalyMarkers, setAnomalyMarkers] = useState([]);
 
   useEffect(() => {
     if (currentMode !== "REPLAY" || !sessionId) return;
@@ -53,6 +56,27 @@ export default function ControlsBar({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+    };
+  }, [currentMode, sessionId]);
+
+  // Anomalies are detected as the replay runs, so the timeline marks are refreshed while it's open.
+  useEffect(() => {
+    if (currentMode !== "REPLAY" || !sessionId) return;
+    let cancelled = false;
+    const load = () => {
+      fetch(`${BACKEND_HTTP}/replay/${sessionId}/anomaly-markers`, { credentials: 'include' })
+        .then(r => (r.ok ? r.json() : null))  // 404: the session doesn't exist yet
+        .then(d => {
+          if (!cancelled && d?.status === "success") setAnomalyMarkers(d.anomaly_markers);
+        })
+        .catch(console.error);
+    };
+    load();
+    const timer = setInterval(load, MARKER_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      setAnomalyMarkers([]);
     };
   }, [currentMode, sessionId]);
 
@@ -468,7 +492,7 @@ export default function ControlsBar({
                 onChange={(e) => handleSeek(parseFloat(e.target.value))}
                 style={{ width: "100%", accentColor: "#00ff7f", cursor: "pointer", height: "4px", background: "rgba(255,255,255,0.1)", outline: "none" }}
               />
-              {metadata.anomaly_markers && metadata.anomaly_markers.map((mark, idx) => {
+              {anomalyMarkers.map((mark) => {
                 const startMs = new Date(metadata.start_time).getTime();
                 const endMs = new Date(metadata.end_time).getTime();
                 const markMs = new Date(mark).getTime();
@@ -476,7 +500,7 @@ export default function ControlsBar({
                 if (percent >= 0 && percent <= 100) {
                   return (
                     <div
-                      key={idx}
+                      key={mark}
                       style={{
                         position: "absolute",
                         left: `${percent}%`,
